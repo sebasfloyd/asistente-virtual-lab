@@ -15,11 +15,20 @@ export async function crearWhatsapp({ dirSesion, onMensaje, log = () => {}, clie
     return null
   }
 
-  const { default: makeWASocket, useMultiFileAuthState, DisconnectReason } = baileys
+  const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } = baileys
+  // La versión de WhatsApp Web que trae Baileys envejece y el servidor deja de mandar el QR: se pide la actual.
+  let version
+  try {
+    version = (await fetchLatestBaileysVersion?.())?.version
+  } catch {}
   let parado = false
   let sock = null
   let intento = 0
   const vistos = new Set()
+  // Chats que llegan como "@lid" (sin número): se guarda su número real para el panel y la guardia.
+  const lids = new Map()
+  // Para el panel del dueño: si está conectado, con qué número, y el último QR si falta vincular.
+  const situacion = { conectado: false, numero: '', qr: '', qrDesde: 0, sesionCerrada: false }
 
   async function conectar() {
     if (parado) return
@@ -27,6 +36,7 @@ export async function crearWhatsapp({ dirSesion, onMensaje, log = () => {}, clie
     const hacerLogger = pino.default ?? pino
     const qr = qrcode.default ?? qrcode
     sock = makeWASocket({
+      ...(version ? { version } : {}),
       auth: state,
       logger: hacerLogger({ level: 'silent' }),
       syncFullHistory: false,
@@ -37,15 +47,23 @@ export async function crearWhatsapp({ dirSesion, onMensaje, log = () => {}, clie
       if (update.qr) {
         log('WhatsApp: escaneá el QR con un chip aparte (Ajustes → Dispositivos vinculados).')
         qr.generate(update.qr, { small: true })
+        situacion.qr = update.qr
+        situacion.qrDesde = Date.now()
       }
       if (update.connection === 'open') {
         intento = 0
+        situacion.conectado = true
+        situacion.qr = ''
+        situacion.sesionCerrada = false
+        situacion.numero = String(sock?.user?.id || '').split('@')[0].split(':')[0]
         log('WhatsApp conectado.')
       }
       if (update.connection === 'close') {
+        situacion.conectado = false
         const codigo = update.lastDisconnect?.error?.output?.statusCode
         if (codigo === DisconnectReason.loggedOut) {
           log('WhatsApp cerró la sesión. Borrá data/sesion-whatsapp y volvé a escanear.')
+          situacion.sesionCerrada = true
           return
         }
         if (parado) return
@@ -59,6 +77,10 @@ export async function crearWhatsapp({ dirSesion, onMensaje, log = () => {}, clie
       for (const mensaje of evento.messages || []) {
         const entrada = textoDeWhatsapp(mensaje)
         if (!entrada || !atiendeWhatsapp(mensaje, { clientes, duenio })) continue
+        const k = mensaje.key || {}
+        const real = [k.senderPn, k.remoteJidAlt].find((j) => String(j || '').endsWith('@s.whatsapp.net'))
+        if (String(k.remoteJid || '').endsWith('@lid') && real) lids.set(k.remoteJid, String(real).split('@')[0].split(':')[0])
+        if (lids.size > 2000) lids.delete(lids.keys().next().value)
         const id = mensaje.key?.id
         if (id && vistos.has(id)) continue
         if (id) vistos.add(id)
@@ -71,6 +93,12 @@ export async function crearWhatsapp({ dirSesion, onMensaje, log = () => {}, clie
   await conectar()
   return {
     nombre: 'whatsapp',
+    estado() {
+      return { ...situacion }
+    },
+    numeroDe(jid) {
+      return lids.get(String(jid || '')) || String(jid || '').split('@')[0].split(':')[0].replace(/\D/g, '')
+    },
     async indicarEscribiendo(jid) {
       if (!sock) return
       await sock.sendPresenceUpdate('composing', jid)

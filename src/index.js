@@ -1,3 +1,5 @@
+import crypto from 'node:crypto'
+import fs from 'node:fs'
 import path from 'node:path'
 import { crearAplicacion } from './app.js'
 import { soltarCandado, textoOtraCopia, tomarCandado } from './candado.js'
@@ -6,7 +8,24 @@ import { crearWhatsapp } from './canales/whatsapp.js'
 import { crearWhatsappApi } from './canales/whatsapp-api.js'
 import { leerConfig, revisarConfig } from './config.js'
 import { enviarConEstilo } from './envio.js'
+import { iniciarPanelMcp } from './mcp.js'
+import { crearGuardia, crearPanel } from './panel.js'
 import { crearRebote } from './rebote.js'
+
+// npm run chatgpt: WhatsApp por QR + panel MCP para ChatGPT, en este mismo proceso.
+const modoPanel = process.argv.includes('--chatgpt')
+if (modoPanel) {
+  process.env.WHATSAPP = 'true'
+  process.env.WHATSAPP_MODO = 'qr'
+  if (!process.env.MAX_POR_MENSAJE) process.env.MAX_POR_MENSAJE = '300'
+  if (!String(process.env.MCP_CLAVE || '').trim()) {
+    // Primera vez: se genera la clave, se guarda en .env y se muestra una sola vez.
+    const clave = crypto.randomBytes(18).toString('base64url')
+    fs.appendFileSync('.env', `\n# Clave del panel MCP (ChatGPT la pide al conectar)\nMCP_CLAVE=${clave}\n`, { mode: 0o600 })
+    process.env.MCP_CLAVE = clave
+    console.log(`\nClave del panel (guardala, no se vuelve a mostrar; quedó en .env como MCP_CLAVE):\n  ${clave}\n`)
+  }
+}
 
 const config = leerConfig()
 const problemas = revisarConfig(config)
@@ -152,11 +171,45 @@ if (config.whatsapp && config.whatsappModo === 'api') {
     console.error('Cuando quieras probarlo: npm install @whiskeysockets/baileys@6.7.24 qrcode-terminal pino@9')
     if (!config.telegram) process.exit(1)
   } else {
-    canales.whatsapp = whatsapp
+    canales.whatsapp = modoPanel
+      ? crearGuardia({
+        canal: whatsapp,
+        config,
+        rutaSalida: path.join(app.dirs.base, 'logs', 'salida.jsonl'),
+        rutaCupo: path.join(app.dirs.base, 'panel-cupo.json'),
+      })
+      : whatsapp
     console.log('WhatsApp por QR no es oficial: usá un chip aparte, Meta puede bloquear el número.')
     console.log(config.whatsappClientes
       ? `WhatsApp: atiendo al dueño y a ${config.whatsappClientes === 'todos' ? 'cualquiera que escriba' : 'los números de WHATSAPP_CLIENTES'}.`
       : 'WhatsApp: por ahora solo te atiendo a vos (OWNER_WHATSAPP). Para clientes, completá WHATSAPP_CLIENTES en .env.')
+  }
+}
+
+let panelMcp = null
+if (modoPanel) {
+  try {
+    panelMcp = await iniciarPanelMcp({
+      config,
+      dirs: app.dirs,
+      log: app.log,
+      panelDe: ({ qrPng }) => crearPanel({
+        app,
+        canal: canales.whatsapp,
+        entregar,
+        config,
+        rutaAuditoria: path.join(app.dirs.base, 'logs', 'panel-auditoria.jsonl'),
+        rutaRecientes: path.join(app.dirs.base, 'panel-recientes.json'),
+        qrPng,
+      }),
+    })
+    console.log(`Panel MCP escuchando en http://127.0.0.1:${config.panel.puerto}/mcp (público: ${panelMcp.url}).`)
+    console.log(config.panel.envioReal
+      ? `Envío REAL. Solo a WA_PERMITIDOS (${config.panel.permitidos.length} número(s)), tope ${config.panel.topeDiario} por día.`
+      : 'Envío SECO: no sale ningún WhatsApp, queda en data/logs/salida.jsonl. Para mandar de verdad: WA_ENVIO_REAL=true.')
+  } catch (error) {
+    console.error(error.message)
+    process.exit(1)
   }
 }
 
@@ -179,6 +232,7 @@ function cerrar() {
   rebote.cerrar()
   canales.telegram?.cerrar()
   canales.whatsapp?.cerrar()
+  panelMcp?.cerrar()
   process.exit(0)
 }
 

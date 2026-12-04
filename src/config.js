@@ -62,6 +62,23 @@ export function leerConfig(env = process.env) {
     timeoutClienteSeg: entero(env.TIMEOUT_CLIENTE_SEG, 120, 20, 600),
     // Mail propio del asistente por SMTP (por ejemplo Gmail con contraseña de aplicación).
     mail: leerMail(env),
+    // Largo máximo de cada mensaje que sale (0 = sin tope). npm run chatgpt usa 300.
+    maxPorMensaje: entero(env.MAX_POR_MENSAJE, 0, 0, 4000),
+    // Panel del dueño por MCP (npm run chatgpt).
+    panel: leerPanel(env),
+  }
+}
+
+function leerPanel(env) {
+  const numeros = String(env.WA_PERMITIDOS || '').split(/[,;\n]+/).map((n) => n.replace(/\D/g, '')).filter((n) => n.length >= 8)
+  const url = String(env.MCP_URL_PUBLICA || '').trim().replace(/\/+$/, '')
+  return {
+    clave: String(env.MCP_CLAVE || '').trim(),
+    urlPublica: /^https?:\/\/[^\s]+$/.test(url) ? url : '',
+    puerto: entero(env.MCP_PUERTO, 8810, 1, 65535),
+    envioReal: esVerdadero(env.WA_ENVIO_REAL),
+    permitidos: [...new Set(numeros)],
+    topeDiario: entero(env.WA_TOPE_DIARIO, 30, 0, 1000),
   }
 }
 
@@ -115,7 +132,7 @@ function comandoMente(valor) {
 
 export function secretosDe(config) {
   return [config.telegramToken, config.codigoDuenio, config.anthropicKey, config.ownerEmail, config.ownerWhatsapp, config.mail?.clave,
-    config.whatsappApi?.token, config.whatsappApi?.appSecret, config.whatsappApi?.verifyToken]
+    config.whatsappApi?.token, config.whatsappApi?.appSecret, config.whatsappApi?.verifyToken, config.panel?.clave]
     .filter((s) => typeof s === 'string' && s.length >= 6)
 }
 

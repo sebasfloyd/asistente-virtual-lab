@@ -13,7 +13,7 @@ import { guardarOcupado, leerOcupado } from './ocupado.js'
 import { leerReglas } from './reglas.js'
 import { tomarAvisos } from './reloj.js'
 import { PROMPT_MAILS, textoResumen, tocaResumen } from './resumen.js'
-import { avisosDuenio, procesarMensaje } from './turno.js'
+import { anotarEnviadoPanel, avisosDuenio, procesarMensaje, resolverDesdePanel } from './turno.js'
 
 export async function crearAplicacion({ canalesActivos, env = process.env, raiz = process.cwd(), duenioSimulador = '', cerebro, avisarYa } = {}) {
   const base = { ...leerConfig(env), duenioSimulador }
@@ -132,5 +132,26 @@ export async function crearAplicacion({ canalesActivos, env = process.env, raiz 
     await guardarEstado(dirs.estado, estado)
   }
 
-  return { manejar, reiniciar, revisarReloj, config, dirs, log, canalesActivos }
+  // Panel del dueño (MCP): mismas funciones que los comandos, en la misma cola.
+  async function desdePanel(comando) {
+    return encolar(async () => {
+      const resultado = resolverDesdePanel(estado, contexto(), comando)
+      estado = resultado.estado
+      await guardarEstado(dirs.estado, estado)
+      return { paraClientes: resultado.paraClientes, aviso: resultado.aviso }
+    })
+  }
+
+  async function anotarEnviado(datos) {
+    return encolar(async () => {
+      estado = anotarEnviadoPanel(estado, { ...datos, cuando: Date.now() })
+      await guardarEstado(dirs.estado, estado)
+    })
+  }
+
+  function verEstado() {
+    return structuredClone(estado)
+  }
+
+  return { manejar, reiniciar, revisarReloj, desdePanel, anotarEnviado, verEstado, config, dirs, log, canalesActivos }
 }

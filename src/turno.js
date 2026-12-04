@@ -1013,3 +1013,31 @@ async function hablarCliente(entrada, estado, ctx, texto, respuestas) {
 export function caminoPara(entrada, estado, config) {
   return caminoDe(entrada, estado, config)
 }
+
+// Panel del dueño (MCP para ChatGPT): aprobar, rechazar, editar y cambiar el modo
+// pasan por el mismo código que /aprobar, /rechazar, /editar y /modo.
+// Devuelve las respuestas para el cliente (se entregan con el mismo envío) y el aviso para el dueño.
+export function resolverDesdePanel(estado, ctx, comando) {
+  const siguiente = structuredClone(estado)
+  const respuestas = []
+  const entrada = { canal: 'panel', senderId: 'panel', responderId: 'panel' }
+  ctx.reglasTexto = ctx.reglas()
+  if (comando.tipo === 'modo') {
+    siguiente.modo = comando.modo === 'auto' ? 'auto' : 'aprobar'
+    return { estado: siguiente, paraClientes: [], aviso: `Modo ${siguiente.modo}. Los temas sensibles igual quedan para aprobar.` }
+  }
+  if (!['aprobar', 'rechazar', 'editar'].includes(comando.tipo)) throw new Error('Comando de panel desconocido.')
+  resolverBorrador(entrada, siguiente, ctx, comando, respuestas)
+  return {
+    estado: siguiente,
+    paraClientes: respuestas.filter((r) => r.audiencia === 'cliente'),
+    aviso: respuestas.filter((r) => r.audiencia === 'duenio').map((r) => r.texto).join('\n'),
+  }
+}
+
+// Mensaje que el dueño mandó desde el panel: queda en la charla del cliente.
+export function anotarEnviadoPanel(estado, { canal, senderId, texto, cuando }) {
+  const siguiente = structuredClone(estado)
+  recordar(siguiente, claveHistorial(canal, senderId), { rol: 'asistente', texto, cuando })
+  return siguiente
+}
