@@ -39,13 +39,14 @@ if (tipoLinea === 'simulada') config.pausaMs = [0, 0]
 const motor = crearMotor({ almacen: crearAlmacen(path.join(dirDatos, 'prueba.json')), linea, config, log })
 linea.alRecibir((m) => motor.recibir(m))
 
-const servidor = await iniciarServidorPrueba({ motor, puerto, urlPublica: env.PRUEBA_URL_PUBLICA, dirDatos, claveAdmin, log: console })
+const servidor = await iniciarServidorPrueba({ motor, linea, puerto, urlPublica: env.PRUEBA_URL_PUBLICA, dirDatos, claveAdmin, claveAlta: env.PRUEBA_ALTA_CLAVE || '', permitirSimular: env.PRUEBA_PERMITIR_SIMULAR === 'true', log: console })
 console.log(`Prueba gratis: MCP en ${servidor.url} · línea ${tipoLinea}${config.textos_aprobados ? ' · textos aprobados' : ' · textos APAGADOS (ayuda y toques no salen)'}${config.adminWhatsapp ? ` · bandeja → ${config.adminWhatsapp}` : ' · bandeja: solo se guarda'}${tipoLinea === 'baileys' ? (env.PRUEBA_ENVIO_REAL === 'true' ? ' (envío REAL)' : ' (modo seco)') : ''} · datos en ${dirDatos}`)
 
 const cron = setInterval(() => motor.tareasPeriodicas().then((h) => h.length && log('cron', { hechos: h.length })).catch((e) => log('cron_error', { e: e.message })), 30_000)
 cron.unref()
 
-if (tipoLinea === 'simulada') {
+// Consola de la línea simulada (solo con terminal; bajo pm2 no hay stdin).
+if (tipoLinea === 'simulada' && process.stdin.isTTY) {
   const enviar = linea.enviar.bind(linea)
   linea.enviar = async (numero, texto) => { await enviar(numero, texto); console.log(`  → WhatsApp a ${numero}: ${texto}`) }
   console.log('Línea simulada. Para simular que alguien escribe: <número> <texto>   (ej. 5491122223333 hola ABC123)')

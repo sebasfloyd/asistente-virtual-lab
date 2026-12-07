@@ -14,7 +14,7 @@ const hash = (t) => crypto.createHash('sha256').update(String(t)).digest('hex')
 // Callbacks aceptados además de ChatGPT (chatgpt.com/connector/oauth/<id>) y loopback, que ya acepta mcp-oauth.js.
 export const REDIRECTS_PRUEBA = ['https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback']
 
-export async function iniciarServidorPrueba({ motor, puerto, urlPublica, dirDatos, host = '127.0.0.1', redirectsPermitidos = REDIRECTS_PRUEBA, claveAdmin = '', log = console }) {
+export async function iniciarServidorPrueba({ motor, linea = null, puerto, urlPublica, dirDatos, host = '127.0.0.1', redirectsPermitidos = REDIRECTS_PRUEBA, claveAdmin = '', claveAlta = '', permitirSimular = false, log = console }) {
   const [{ default: express }, { McpServer }, { StreamableHTTPServerTransport }, router, bearer, errores, { z }] = await Promise.all([
     import('express'),
     import('@modelcontextprotocol/sdk/server/mcp.js'),
@@ -122,10 +122,65 @@ export async function iniciarServidorPrueba({ motor, puerto, urlPublica, dirDato
   })
 
   // ---------- admin (solo en loopback; la página pública de alta es de una fase siguiente) ----------
-  const esAdmin = (req) => {
-    const enviada = String(req.get('authorization') || '').replace(/^Bearer\s+/i, '')
-    return claveAdmin.length >= 16 && enviada.length === claveAdmin.length && crypto.timingSafeEqual(Buffer.from(enviada), Buffer.from(claveAdmin))
+  const claveIgual = (enviada, clave) => clave.length >= 16 && enviada.length === clave.length && crypto.timingSafeEqual(Buffer.from(enviada), Buffer.from(clave))
+  const bearer_ = (req) => String(req.get('authorization') || '').replace(/^Bearer\s+/i, '')
+  const esAdmin = (req) => claveIgual(bearer_(req), claveAdmin)
+  // /admin/qr se abre desde el navegador: usuario cualquiera, contraseña = clave de admin (Basic).
+  const esAdminBasic = (req) => {
+    const m = String(req.get('authorization') || '').match(/^Basic\s+(.+)$/i)
+    if (!m) return false
+    const dec = Buffer.from(m[1], 'base64').toString('utf8')
+    return claveIgual(dec.slice(dec.indexOf(':') + 1), claveAdmin)
   }
+  const estadoLinea = () => ({ ...(linea?.estado?.() || { conectado: false }), cola_invitaciones: motor.colaInvitaciones() })
+
+  // Alta desde el formulario de ruptiveai.com/asistente (servidor a servidor, con clave compartida).
+  app.post('/api/alta', express.json({ limit: '8kb' }), async (req, res) => {
+    if (!claveIgual(bearer_(req), claveAlta)) return res.status(401).json({ error: 'no autorizado' })
+    const b = req.body || {}
+    try {
+      const r = await motor.altaWeb({ nombre: b.nombre, whatsapp: b.whatsapp, asistente: b.asistente, que_hace: b.que_hace ?? b.negocio, precios: b.precios, como_hablo: b.como_hablo })
+      auditar({ herramienta: 'alta_web', ok: true, cuenta: r.cuenta, invitacion: r.invitacion })
+      res.json({ ok: true, invitacion: r.invitacion, asistente: r.asistente })
+    } catch (error) {
+      auditar({ herramienta: 'alta_web', ok: false, error: error.message.slice(0, 160) })
+      res.status(/ya (tiene|usó)|otra prueba/.test(error.message) ? 409 : 400).json({ ok: false, error: error.message })
+    }
+  })
+
+  app.get('/admin/qr', async (req, res) => {
+    res.set({ ...cabecerasPagina(), 'Content-Security-Policy': "default-src 'none'; img-src data:; style-src 'unsafe-inline'; frame-ancestors 'none'" })
+    if (!esAdminBasic(req)) return res.status(401).set('WWW-Authenticate', 'Basic realm="asistente-prueba", charset="UTF-8"').send('no autorizado')
+    const e = estadoLinea()
+    let img = ''
+    if (!e.conectado && e.qr) {
+      try { img = await (await import('qrcode')).default.toDataURL(e.qr, { width: 360, margin: 2 }) } catch {}
+    }
+    const fila = (k, v) => `<p><span>${esc(k)}</span><b>${esc(v)}</b></p>`
+    res.type('html').send(`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="10"><title>Línea de prueba</title>
+<style>body{font-family:system-ui;background:#fff;color:#0b0b0c;max-width:460px;margin:0 auto;padding:24px}h1{font-size:22px}p{display:flex;justify-content:space-between;border-bottom:1px solid #e9e9ee;margin:0;padding:10px 0}span{color:#5b5b66}img{display:block;margin:18px auto;width:320px;height:320px}.ok{color:#12a150}.no{color:#f56300}</style></head><body>
+<h1>Línea de prueba</h1>
+${fila('Estado', e.conectado ? 'Conectada' : (e.sesionCerrada ? 'Sesión cerrada: borrar la sesión y volver a vincular' : (e.qr ? 'Esperando que escanees el QR' : (e.error || 'Conectando…'))))}
+${fila('Número', e.numero || '-')}
+${fila('Envío', e.envioReal ? 'REAL' : 'SECO (no sale nada; queda en logs/salida-seca.jsonl)')}
+${fila('Invitaciones en cola', String(e.cola_invitaciones))}
+${img ? `<img src="${img}" alt="QR"><p style="display:block;text-align:center;border:0">WhatsApp del chip → Dispositivos vinculados → Vincular un dispositivo. Se actualiza cada 10 s.</p>` : ''}
+</body></html>`)
+  })
+  app.get('/admin/estado', (req, res) => {
+    if (!esAdmin(req)) return res.status(401).json({ error: 'no autorizado' })
+    const { qr, ...resto } = estadoLinea()
+    res.set('Cache-Control', 'no-store').json({ ...resto, hay_qr: Boolean(qr) })
+  })
+  // Para probar sin chip: simula que alguien le escribe a la línea. Solo con PRUEBA_PERMITIR_SIMULAR=true.
+  app.post('/admin/simular', express.json({ limit: '8kb' }), async (req, res) => {
+    if (!permitirSimular || !esAdmin(req)) return res.status(404).json({ error: 'no disponible' })
+    res.json(await motor.recibir({ numero: req.body?.numero, texto: req.body?.texto }))
+  })
+  app.post('/admin/baja', express.json({ limit: '8kb' }), (req, res) => {
+    if (!esAdmin(req)) return res.status(401).json({ error: 'no autorizado' })
+    try { res.json({ borradas: motor.bajaPorNumero(req.body?.whatsapp) }) } catch (error) { res.status(400).json({ error: error.message }) }
+  })
   app.get('/admin/metricas', (req, res) => {
     if (!esAdmin(req)) return res.status(401).json({ error: 'no autorizado' })
     res.set('Cache-Control', 'no-store').json(motor.metricas())

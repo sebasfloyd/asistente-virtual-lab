@@ -3,7 +3,8 @@ import { aWhatsapp } from '../formato.js'
 
 export { esJidIgnorado, textoDeWhatsapp }
 
-export async function crearWhatsapp({ dirSesion, onMensaje, log = () => {}, clientes = '', duenio = '' }) {
+// qrEnTerminal=false: no imprime el QR en ASCII (servidores con pm2: el QR se ve en una página de admin).
+export async function crearWhatsapp({ dirSesion, onMensaje, log = () => {}, clientes = '', duenio = '', qrEnTerminal = true }) {
   let baileys
   let qrcode
   let pino
@@ -45,8 +46,10 @@ export async function crearWhatsapp({ dirSesion, onMensaje, log = () => {}, clie
     sock.ev.on('creds.update', saveCreds)
     sock.ev.on('connection.update', (update) => {
       if (update.qr) {
-        log('WhatsApp: escaneá el QR con un chip aparte (Ajustes → Dispositivos vinculados).')
-        qr.generate(update.qr, { small: true })
+        if (qrEnTerminal) {
+          log('WhatsApp: escaneá el QR con un chip aparte (Ajustes → Dispositivos vinculados).')
+          qr.generate(update.qr, { small: true })
+        } else if (!situacion.qr) log('WhatsApp: falta vincular el chip (hay QR nuevo para escanear).')
         situacion.qr = update.qr
         situacion.qrDesde = Date.now()
       }

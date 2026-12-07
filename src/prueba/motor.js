@@ -3,7 +3,7 @@
 // Toda función pública que toca datos de una persona recibe el id de SU cuenta (sale del token OAuth, nunca del modelo).
 import crypto from 'node:crypto'
 import { ErrorPrueba, normalizarTelefono, numeroEntrante, digitos } from './telefono.js'
-import { BIENVENIDA, AYUDA_CONEXION, TOQUES, DIAS_TOQUE } from './textos.js'
+import { INVITACION, BIENVENIDA, AYUDA_CONEXION, TOQUES, DIAS_TOQUE } from './textos.js'
 
 export { ErrorPrueba }
 
@@ -24,7 +24,8 @@ export const CONFIG_PRUEBA = {
   maxPartes: 5,
   borradorMin: 10,
   duplicadoMin: 10,
-  altaPendienteHoras: 48,
+  altaPendienteHoras: 48, // desde la invitación (o el alta); un alta web que espera la línea dura hasta 30 días
+  colaDias: 30,
   mensajesGuardados: 500, // por cuenta
   pausaMs: [4000, 8000], // entre renglones del mismo envío
   precioMensual: 'USD 39/mes',
@@ -87,7 +88,12 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
   const cuentas = () => Object.values(d().cuentas)
   const activa = (cu, t = ahora()) => cu.estado === 'activa' && t < cu.venceEn
   const vencida = (cu, t = ahora()) => cu.estado === 'activa' && t >= cu.venceEn
-  const pendienteViva = (cu, t = ahora()) => cu.estado === 'pendiente' && t - cu.creadaEn < c.altaPendienteHoras * 60 * MIN
+  const enCola = (cu) => cu.estado === 'pendiente' && cu.pideInvitacion && !cu.invitadoEn
+  const pendienteViva = (cu, t = ahora()) => cu.estado === 'pendiente' && (enCola(cu)
+    ? t - cu.creadaEn < c.colaDias * DIA
+    : t - (cu.invitadoEn || cu.creadaEn) < c.altaPendienteHoras * 60 * MIN)
+  // La línea puede mandar de verdad: conectada y no en modo seco. La simulada siempre puede.
+  const lineaLista = () => (linea.puedeEnviar ? linea.puedeEnviar() : true)
 
   function cuentaDe(id) {
     const cu = d().cuentas[id]
@@ -139,6 +145,28 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     guardar()
     log('alta', { cuenta: id })
     return { cuenta: id, codigo, mensaje_de_alta: `hola ${codigo}`, numero }
+  }
+
+  // Alta desde la web (ruptiveai.com/asistente): crea la cuenta y la invita por WhatsApp con su código.
+  // Sin línea lista, la invitación queda en cola y sale sola cuando se conecte (tareasPeriodicas).
+  async function altaWeb(datos = {}) {
+    const asistente = /^[\p{L}][\p{L}\p{N} .'-]{0,29}$/u.test(limpio(datos.asistente, 30)) ? limpio(datos.asistente, 30) : 'Max'
+    const r = alta({ ...datos, asistente })
+    const cu = d().cuentas[r.cuenta]
+    cu.pideInvitacion = true
+    cu.origen = 'web'
+    guardar()
+    const enviada = await invitar(cu)
+    return { ...r, asistente, invitacion: enviada ? 'enviada' : 'en_cola' }
+  }
+
+  async function invitar(cu) {
+    if (!lineaLista()) return false
+    if (!(await mandarSistema(cu, INVITACION(cu, cu.codigoAlta)))) return false
+    cu.invitadoEn = ahora()
+    guardar()
+    log('invitacion', { cuenta: cu.id })
+    return true
   }
 
   function limpiarNegocio(datos = {}, previo = {}) {
@@ -449,6 +477,11 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
       log('texto_sin_aprobar', { tipo, cuenta: cu.id })
       hechos.push({ tipo: 'bloqueado', toque: tipo, cuenta: cu.id })
     }
+    // Cola de invitaciones de altas web: salen apenas la línea está lista.
+    for (const cu of cuentas()) {
+      if (!enCola(cu) || !pendienteViva(cu, t) || !lineaLista()) continue
+      if (await invitar(cu)) hechos.push({ tipo: 'invitacion', cuenta: cu.id })
+    }
     for (const cu of cuentas()) {
       if (!activa(cu, t)) continue
       cu.toques ||= {}
@@ -556,6 +589,15 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
   return {
     config: c,
     alta,
+    altaWeb,
+    bajaPorNumero(crudo) {
+      const numero = normalizarTelefono(crudo)
+      const ids = cuentas().filter((cu) => cu.whatsapp === numero).map((cu) => cu.id)
+      for (const id of ids) delete d().cuentas[id]
+      guardar()
+      return ids.length
+    },
+    colaInvitaciones: () => cuentas().filter((cu) => enCola(cu) && pendienteViva(cu)).length,
     recibir,
     estado,
     sumarContacto,

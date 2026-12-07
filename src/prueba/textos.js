@@ -5,6 +5,11 @@
 const pila = (nombre) => String(nombre || '').trim().split(/\s+/)[0]
 const ia = (cu) => cu.ia || 'tu ChatGPT'
 
+// Invitación a una persona que se anotó en ruptiveai.com/asistente (aprobada por Seba, 7/12).
+export const INVITACION = (cu, codigo) => [
+  `¡Hola ${pila(cu.nombre)}! Para activar a ${cu.asistente} mandame: hola ${codigo}`,
+]
+
 export const BIENVENIDA = (cu, link) => [
   `¡Hola ${pila(cu.nombre)}! Soy ${cu.asistente}, tu asistente. En 2 minutos me conectás a tu ChatGPT y empiezo a trabajar: ${link}`,
 ]

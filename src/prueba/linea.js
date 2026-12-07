@@ -11,7 +11,8 @@ export function crearLineaSimulada({ numero = '5491100000000', falla = null } = 
     nombre: 'simulada',
     enviados,
     numero: () => numero,
-    estado: () => ({ conectado: true, numero, qr: '' }),
+    estado: () => ({ conectado: true, numero, qr: '', envioReal: true }),
+    puedeEnviar: () => true,
     alRecibir(fn) { receptor = fn },
     async enviar(destino, texto) {
       if (falla && falla(destino, texto, enviados.length)) throw new Error('falla simulada')
@@ -25,23 +26,41 @@ export function crearLineaSimulada({ numero = '5491100000000', falla = null } = 
 }
 
 // envioReal=false: no sale nada por WhatsApp; cada envío queda en rutaSeco (jsonl) para revisarlo.
+// Si Baileys no está o falla al arrancar, devuelve una línea "sin conectar" (el servidor sigue andando).
 export async function crearLineaBaileys({ dirSesion, envioReal = false, rutaSeco, log = () => {} }) {
   let receptor = async () => {}
   let wa = null
-  wa = await crearWhatsapp({
+  try {
+    wa = await crearWhatsapp({
     dirSesion,
     clientes: 'todos',
+    qrEnTerminal: false,
     log,
-    onMensaje: async (entrada) => {
-      const numero = wa?.numeroDe(entrada.senderId) || ''
-      try { await receptor({ numero, texto: entrada.texto }) } catch (error) { log(`prueba: error al procesar un entrante: ${error.message}`) }
-    },
-  })
-  if (!wa) throw new Error('Falta Baileys. Instalá: npm install --no-save @whiskeysockets/baileys@6.7.24 qrcode-terminal pino@9')
+      onMensaje: async (entrada) => {
+        const numero = wa?.numeroDe(entrada.senderId) || ''
+        try { await receptor({ numero, texto: entrada.texto }) } catch (error) { log(`prueba: error al procesar un entrante: ${error.message}`) }
+      },
+    })
+  } catch (error) {
+    log(`prueba: WhatsApp no arrancó (${error.message})`)
+  }
+  if (!wa) {
+    log('prueba: sin Baileys, la línea queda desconectada. Instalá: npm install --no-save @whiskeysockets/baileys@6.7.24 qrcode-terminal pino@9')
+    return {
+      nombre: 'sin-linea',
+      numero: () => '',
+      estado: () => ({ conectado: false, numero: '', qr: '', envioReal, error: 'Baileys no disponible' }),
+      puedeEnviar: () => false,
+      alRecibir() {},
+      async enviar() { throw new Error('la línea de prueba no está disponible') },
+      cerrar() {},
+    }
+  }
   return {
     nombre: 'baileys',
     numero: () => wa.estado().numero,
-    estado: () => wa.estado(),
+    estado: () => ({ ...wa.estado(), envioReal }),
+    puedeEnviar: () => envioReal && wa.estado().conectado,
     alRecibir(fn) { receptor = fn },
     async enviar(destino, texto) {
       if (!envioReal) {

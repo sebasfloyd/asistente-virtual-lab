@@ -23,6 +23,21 @@ Tests: `npm test` (dependencias: ver `docs/chatgpt.md`, mismo `npm install --no-
 Variables: `PRUEBA_LINEA` (`simulada` | `baileys`), `PRUEBA_ENVIO_REAL` (`true` para que salga de verdad con Baileys),
 `PRUEBA_TEXTOS_APROBADOS` (`true`), `PRUEBA_ADMIN_WHATSAPP` (vacío), `PRUEBA_PUERTO` (8820), `PRUEBA_URL_PUBLICA`, `PRUEBA_DIR` (`data/prueba`), `PRUEBA_TOPE_LINEA` (150), `PRUEBA_TOPE_USUARIO` (20).
 
+## Servidor (Hetzner, desplegado el 7/12)
+
+- Código en `/opt/asistente-prueba/app` (rsync, sin git), datos en `/opt/asistente-prueba/datos`, variables en
+  `/opt/asistente-prueba/.env` (600, usuario de sistema `asistente-prueba`). pm2 `asistente-prueba`, puerto 8830 solo en 127.0.0.1.
+- nginx `prueba.ruptiveai.com` → 8830 (`deploy/nginx-prueba.conf`). Certificado: `certbot --nginx -d prueba.ruptiveai.com`
+  cuando el registro A apunte a 46.224.223.225.
+- Backup diario 04:15 (`/etc/cron.d/asistente-prueba-backup` → `deploy/backup.sh`), 14 días en `/opt/asistente-prueba/backups`.
+- Línea: arranca sin chip; QR y estado en `https://prueba.ruptiveai.com/admin/qr` (usuario cualquiera, contraseña =
+  `PRUEBA_CLAVE_ADMIN` del `.env`). Con `PRUEBA_ENVIO_REAL=false` no sale nada (queda en `datos/logs/salida-seca.jsonl`)
+  y las invitaciones de la web esperan en cola hasta que la línea esté conectada y en envío real.
+- Alta desde la web: `POST /api/alta` con `Authorization: Bearer <PRUEBA_ALTA_CLAVE>` y `{ nombre, whatsapp, negocio?, asistente? }`.
+- Verificación: `node deploy/verificar.mjs` en el servidor, con `PRUEBA_PERMITIR_SIMULAR=true` mientras corre
+  (`--via http://127.0.0.1:8830` para probar sin DNS). Hace alta, activación simulada, OAuth completo con el SDK y limpia.
+- Actualizar: rsync del repo (excluyendo `node_modules`, `data`, `.git`, `.env`), `chown -R asistente-prueba`, `pm2 restart asistente-prueba`.
+
 ## Decisiones tomadas
 
 - **Persistencia: un JSON con escritura atómica** (tmp + fsync + rename, 0600). Un solo proceso, decenas de pruebas y cero dependencias nativas en el servidor; si pasa de unos cientos de cuentas activas, migrar a SQLite.
