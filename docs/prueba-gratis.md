@@ -28,7 +28,8 @@ Variables: `PRUEBA_LINEA` (`simulada` | `baileys`), `PRUEBA_ENVIO_REAL` (`true` 
 - Código en `/opt/asistente-prueba/app` (rsync, sin git), datos en `/opt/asistente-prueba/datos`, variables en
   `/opt/asistente-prueba/.env` (600, usuario de sistema `asistente-prueba`). pm2 `asistente-prueba`, puerto 8830 solo en 127.0.0.1.
 - nginx `prueba.ruptiveai.com` → 8830 (`deploy/nginx-prueba.conf`). Certificado: `certbot --nginx -d prueba.ruptiveai.com`
-  cuando el registro A apunte a 46.224.223.225.
+  cuando el registro A apunte a 46.224.223.225. Lo hace solo `/etc/cron.d/asistente-prueba-cert` (cada 5 min mira el DNS,
+  corre certbot y se borra).
 - Backup diario 04:15 (`/etc/cron.d/asistente-prueba-backup` → `deploy/backup.sh`), 14 días en `/opt/asistente-prueba/backups`.
 - Línea: arranca sin chip; QR y estado en `https://prueba.ruptiveai.com/admin/qr` (usuario cualquiera, contraseña =
   `PRUEBA_CLAVE_ADMIN` del `.env`). Con `PRUEBA_ENVIO_REAL=false` no sale nada (queda en `datos/logs/salida-seca.jsonl`)
