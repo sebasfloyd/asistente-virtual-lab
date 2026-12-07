@@ -57,7 +57,7 @@ test('alta y verificación por mensaje con el código', async () => {
   const res = await h.linea.entrar('541122223333', `buenas! hola ${r.codigo.toLowerCase()}`)
   assert.equal(res.tipo, 'alta')
   assert.match(h.motor.estado(r.cuenta).texto, /Prueba activa: quedan 7 día/)
-  assert.match(h.linea.para(LUCAS).at(-1), /Max ya está activo por 7 días/)
+  assert.match(h.linea.para(LUCAS).at(-1), /^¡Hola Lucas! Soy Max, tu asistente\. En 2 minutos me conectás a tu ChatGPT y empiezo a trabajar: http:\/\/localhost:8820\/conectar\/[\w-]{20,}$/)
   // el código ya no sirve y el número no puede tener otra prueba
   assert.equal((await h.linea.entrar(LUCAS, `hola ${r.codigo}`)).tipo, 'usuario')
   rechaza(() => h.motor.alta({ nombre: 'Lucas', asistente: 'Otro', whatsapp: LUCAS }), /ya tiene una prueba activa/)
@@ -241,19 +241,6 @@ test('vencimiento a los 7 días: no manda, sí lee, y los datos quedan', async (
   assert.equal(h.linea.enviados.length, n)
   assert.match(h.motor.verRespuestas(a).texto, /perdón la demora/)
   rechaza(() => h.motor.alta({ nombre: 'Lucas', asistente: 'Max', whatsapp: LUCAS }), /ya usó su prueba/)
-})
-
-test('recordatorio del día 5 (una vez, en horario)', async () => {
-  const h = armar()
-  const a = await activar(h, 'Lucas', 'Max', LUCAS)
-  h.reloj.avanzar(4 * DIA)
-  assert.equal((await h.motor.tareasPeriodicas()).length, 0)
-  h.reloj.fijar('2026-12-12T22:00:00-03:00') // día 5 pero de noche
-  assert.equal((await h.motor.tareasPeriodicas()).length, 0)
-  h.reloj.fijar('2026-12-13T10:00:00-03:00')
-  assert.deepEqual(await h.motor.tareasPeriodicas(), [{ tipo: 'recordatorio', cuenta: a }])
-  assert.match(h.linea.para(LUCAS).at(-1), /TODO.*le quedan 2 días/)
-  assert.equal((await h.motor.tareasPeriodicas()).length, 0)
 })
 
 test('falla de la línea a mitad de un envío: no cuenta lo que no salió', async () => {

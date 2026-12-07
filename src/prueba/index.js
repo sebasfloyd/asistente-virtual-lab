@@ -30,7 +30,8 @@ const linea = tipoLinea === 'baileys'
   ? await crearLineaBaileys({ dirSesion: path.join(dirDatos, 'sesion-whatsapp'), envioReal: env.PRUEBA_ENVIO_REAL === 'true', rutaSeco: path.join(dirDatos, 'logs', 'salida-seca.jsonl'), log: (m) => log('whatsapp', { m }) })
   : crearLineaSimulada({ numero: env.PRUEBA_NUMERO_LINEA || '5491100000000' })
 
-const config = {}
+const puerto = Number(env.PRUEBA_PUERTO || 8820)
+const config = { urlBase: env.PRUEBA_URL_PUBLICA || `http://localhost:${puerto}`, textos_aprobados: env.PRUEBA_TEXTOS_APROBADOS === 'true' }
 if (env.PRUEBA_TOPE_LINEA) config.topeLineaDia = Number(env.PRUEBA_TOPE_LINEA)
 if (env.PRUEBA_TOPE_USUARIO) config.topeUsuarioDia = Number(env.PRUEBA_TOPE_USUARIO)
 if (tipoLinea === 'simulada') config.pausaMs = [0, 0]
@@ -38,11 +39,10 @@ if (tipoLinea === 'simulada') config.pausaMs = [0, 0]
 const motor = crearMotor({ almacen: crearAlmacen(path.join(dirDatos, 'prueba.json')), linea, config, log })
 linea.alRecibir((m) => motor.recibir(m))
 
-const puerto = Number(env.PRUEBA_PUERTO || 8820)
 const servidor = await iniciarServidorPrueba({ motor, puerto, urlPublica: env.PRUEBA_URL_PUBLICA, dirDatos, claveAdmin, log: console })
-console.log(`Prueba gratis: MCP en ${servidor.url} · línea ${tipoLinea}${tipoLinea === 'baileys' ? (env.PRUEBA_ENVIO_REAL === 'true' ? ' (envío REAL)' : ' (modo seco)') : ''} · datos en ${dirDatos}`)
+console.log(`Prueba gratis: MCP en ${servidor.url} · línea ${tipoLinea}${config.textos_aprobados ? ' · textos aprobados' : ' · textos SIN aprobar (ayuda y toques no salen)'}${tipoLinea === 'baileys' ? (env.PRUEBA_ENVIO_REAL === 'true' ? ' (envío REAL)' : ' (modo seco)') : ''} · datos en ${dirDatos}`)
 
-const cron = setInterval(() => motor.tareasPeriodicas().then((h) => h.length && log('cron', { hechos: h.length })).catch((e) => log('cron_error', { e: e.message })), 10 * 60_000)
+const cron = setInterval(() => motor.tareasPeriodicas().then((h) => h.length && log('cron', { hechos: h.length })).catch((e) => log('cron_error', { e: e.message })), 30_000)
 cron.unref()
 
 if (tipoLinea === 'simulada') {

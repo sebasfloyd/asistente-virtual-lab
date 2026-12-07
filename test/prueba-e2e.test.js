@@ -63,7 +63,7 @@ test('prueba gratis: flujo MCP completo para dos personas con el SDK cliente', {
   }
 
   // Conecta como lo haría ChatGPT: 401 → registro dinámico → /authorize → número → código por WhatsApp → token.
-  async function conectar(numero) {
+  async function conectar(numero, nombreCliente = 'e2e') {
     const prov = proveedorCliente()
     const cliente1 = new dep.Client({ name: 'e2e', version: '1' })
     await assert.rejects(cliente1.connect(new dep.StreamableHTTPClientTransport(urlMcp, { authProvider: prov })), dep.UnauthorizedError)
@@ -84,7 +84,7 @@ test('prueba gratis: flujo MCP completo para dos personas con el SDK cliente', {
     assert.equal(`${vuelta.origin}${vuelta.pathname}`, REDIRECT)
     const transporte = new dep.StreamableHTTPClientTransport(urlMcp, { authProvider: prov })
     await transporte.finishAuth(vuelta.searchParams.get('code'))
-    const cliente = new dep.Client({ name: 'e2e', version: '1' })
+    const cliente = new dep.Client({ name: nombreCliente, version: '1' })
     await cliente.connect(new dep.StreamableHTTPClientTransport(urlMcp, { authProvider: prov }))
     const llamar = async (name, args = {}) => {
       const res = await cliente.callTool({ name, arguments: args })
@@ -102,8 +102,32 @@ test('prueba gratis: flujo MCP completo para dos personas con el SDK cliente', {
 
     const altaA = await darAlta('Lucas Pérez', 'Max', '11 2222-3333')
     const altaB = await darAlta('Ana Gómez', 'Lola', '11 4444-5555')
-    const A = await conectar(LUCAS)
-    const B = await conectar(ANA)
+    // alta con sorpresa: el link llega por WhatsApp y la página espera la conexión
+    const link = new URL(linea.para(LUCAS)[0].match(/(http:\/\/\S+\/conectar\/\S+)$/)[1])
+    let rp = await f(link.pathname)
+    assert.equal(rp.status, 200)
+    assert.match(rp.headers.get('content-security-policy'), /script-src 'self'/)
+    const html = await rp.text()
+    assert.match(html, /Hola Lucas, conectá a Max/)
+    assert.match(html, /Esperando que conectes a Max/)
+    assert.match(html, new RegExp(`<code id="url">${BASE}/mcp</code>`))
+    for (const ia of ['ChatGPT', 'Claude', 'Grok']) assert.match(html, new RegExp(`data-tab="${ia.toLowerCase()}"[^>]*>${ia}<`))
+    assert.match(html, /Modo desarrollador/)
+    assert.match(html, /Agregar conector personalizado/)
+    assert.match(html, /Pasos a confirmar/)
+    for (const est of ['/publico/conectar.js', '/publico/ruptive_isotipo-96.webp', '/publico/Geist-Bold.woff2']) assert.equal((await f(est)).status, 200, est)
+    assert.equal((await f('/conectar/token-inventado')).status, 404)
+    const estado = async (u) => (await f(`${u.pathname}/estado`)).json()
+    assert.deepEqual(await estado(link), { conectado: false, ia: null, pedidos: [] })
+
+    const A = await conectar(LUCAS, 'openai-mcp')
+    const B = await conectar(ANA, 'claude-ai')
+    // indicador verde: el servidor vio la primera llamada MCP autenticada de cada cuenta
+    const vEstA = await estado(link)
+    assert.deepEqual([vEstA.conectado, vEstA.ia, vEstA.pedidos.length], [true, 'ChatGPT', 3])
+    const linkB = new URL(linea.para(ANA)[0].match(/(http:\/\/\S+\/conectar\/\S+)$/)[1])
+    assert.equal((await estado(linkB)).ia, 'Claude')
+    assert.match(await (await f(link.pathname)).text(), /Tu ChatGPT ya habla con Max ✅/)
 
     // un número sin prueba no recibe código, pero la página es la misma
     const n = linea.enviados.length
@@ -116,7 +140,7 @@ test('prueba gratis: flujo MCP completo para dos personas con el SDK cliente', {
     assert.equal(linea.enviados.length, n)
 
     const herramientas = (await A.cliente.listTools()).tools
-    assert.deepEqual(herramientas.map((x) => x.name).sort(), ['enviar_mensaje', 'estado', 'preparar_mensaje', 'quitar_contacto', 'sumar_contacto', 'ver_respuestas'])
+    assert.deepEqual(herramientas.map((x) => x.name).sort(), ['enviar_mensaje', 'estado', 'mi_negocio', 'preparar_mensaje', 'quitar_contacto', 'sumar_contacto', 'ver_respuestas'])
     for (const h of herramientas) assert.equal(Object.keys(h.inputSchema.properties || {}).some((k) => /cuenta|usuario|user/.test(k)), false, `${h.name} no recibe la cuenta como argumento`)
 
     let res = await A.llamar('estado')
@@ -162,11 +186,24 @@ test('prueba gratis: flujo MCP completo para dos personas con el SDK cliente', {
     assert.doesNotMatch(vB, /Martín|espero|presupuesto/)
     assert.match((await A.llamar('ver_respuestas', { contacto: 'Martín' })).texto, /→ Martín: Hola, soy Max/)
 
+    // memoria del negocio por MCP: se guarda charlando y entra en la descripción de preparar_mensaje solo de A
+    assert.match((await A.llamar('mi_negocio', { precios: 'Clase suelta $15.000' })).texto, /Guardado[\s\S]*Clase suelta \$15\.000/)
+    const descA = (await A.cliente.listTools()).tools.find((x) => x.name === 'preparar_mensaje').description
+    const descB = (await B.cliente.listTools()).tools.find((x) => x.name === 'preparar_mensaje').description
+    assert.match(descA, /Clase suelta \$15\.000/)
+    assert.doesNotMatch(descB, /15\.000/)
+    assert.doesNotMatch((await B.llamar('mi_negocio')).texto, /15\.000/)
+
     // A escribe a sí mismo y quita a Martín
     res = await A.llamar('preparar_mensaje', { para: 'yo', texto: 'Llamar a Martín el martes' })
     await A.llamar('enviar_mensaje', { borrador_id: res.texto.match(/borrador_id: (\S+)/)[1] })
     assert.equal(linea.para(LUCAS).at(-1), 'Llamar a Martín el martes')
     assert.match((await A.llamar('quitar_contacto', { contacto: 'Martín' })).texto, /Quité a Martín/)
+
+    // métricas de la tanda (admin)
+    const met = await (await f('/admin/metricas', { headers: { Authorization: `Bearer ${CLAVE_ADMIN}` } })).json()
+    assert.deepEqual(met.embudo, { altas: 2, verificaron: 2, conectaron_ia: 2, primer_envio: 2, primera_respuesta: 2 })
+    assert.equal((await f('/admin/metricas')).status, 401)
 
     // refresh token: sigue siendo la misma persona
     assert.ok(A.prov.toks.refresh_token)

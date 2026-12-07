@@ -3,6 +3,7 @@
 // Toda función pública que toca datos de una persona recibe el id de SU cuenta (sale del token OAuth, nunca del modelo).
 import crypto from 'node:crypto'
 import { ErrorPrueba, normalizarTelefono, numeroEntrante, digitos } from './telefono.js'
+import { BIENVENIDA, AYUDA_CONEXION, TOQUES, DIAS_TOQUE } from './textos.js'
 
 export { ErrorPrueba }
 
@@ -12,7 +13,6 @@ const DIA = 1440 * MIN
 export const CONFIG_PRUEBA = {
   zona: 'America/Argentina/Buenos_Aires',
   diasPrueba: 7,
-  diaRecordatorio: 5,
   maxContactos: 3,
   sumasMax: 6, // altas de contactos en toda la prueba (quitar y sumar no sirve para rotar números sin fin)
   topeUsuarioDia: 20, // WhatsApp (renglones) que manda el asistente de una persona por día
@@ -28,6 +28,21 @@ export const CONFIG_PRUEBA = {
   mensajesGuardados: 500, // por cuenta
   pausaMs: [4000, 8000], // entre renglones del mismo envío
   precioMensual: 'USD 39/mes',
+  urlBase: 'http://localhost:8820', // donde vive la página de conexión (/conectar/<token>)
+  ayudaConexionMin: 3, // si no conectó su IA a los 3 min del link, ayuda por WhatsApp
+  // Los textos de AYUDA_CONEXION y TOQUES son borradores (docs/mensajes_prueba.md): no salen hasta aprobarlos.
+  textos_aprobados: false,
+}
+
+export const CAMPOS_NEGOCIO = { que_hace: 'Qué hace', precios: 'Precios y servicios', como_hablo: 'Cómo habla' }
+
+// Quién está del otro lado del MCP, por el nombre del cliente OAuth o del initialize.
+export function detectarIA(nombre) {
+  const n = String(nombre || '').toLowerCase()
+  if (/chatgpt|openai/.test(n)) return 'ChatGPT'
+  if (/claude|anthropic/.test(n)) return 'Claude'
+  if (/grok|xai/.test(n)) return 'Grok'
+  return n ? String(nombre).slice(0, 40) : 'Otra IA'
 }
 
 const ALFABETO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
@@ -41,11 +56,6 @@ export function textoVencida(c = CONFIG_PRUEBA) {
   return `Tu prueba gratis de ${c.diasPrueba} días terminó, así que tu asistente ya no puede mandar mensajes desde la línea de prueba. Para seguir: conectá tu propia línea de WhatsApp y tu asistente sigue funcionando por ${c.precioMensual}. Tus contactos y mensajes quedan guardados y pasan a tu línea.`
 }
 
-// TODO(Seba): texto de venta definitivo del recordatorio del día 5. Es un placeholder: no salir a producción con esto.
-export function textoRecordatorio(cuenta, c = CONFIG_PRUEBA) {
-  const dias = Math.max(0, c.diasPrueba - c.diaRecordatorio)
-  return `[TODO texto definitivo] ${primerNombre(cuenta.nombre)}, a ${cuenta.asistente} le quedan ${dias} días de prueba. Para no cortarlo, conectá tu propia línea (${c.precioMensual}).`
-}
 
 export function partirTexto(texto, { maxChars, maxPartes }) {
   const renglones = String(texto || '').replace(/\r/g, '').replace(/[¿¡]/g, '').split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean)
@@ -105,7 +115,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
   }
 
   // ---------- alta y verificación ----------
-  function alta({ nombre, asistente, whatsapp }) {
+  function alta({ nombre, asistente, whatsapp, ...resto }) {
     const t = ahora()
     const nom = limpio(nombre, 60)
     const asis = limpio(asistente, 30)
@@ -120,16 +130,27 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     for (const cu of cuentas()) if (cu.whatsapp === numero && cu.estado === 'pendiente') delete d().cuentas[cu.id]
     let codigo
     do codigo = codigoAzar(); while (cuentas().some((cu) => cu.codigoAlta === codigo))
+    const negocio = limpiarNegocio(resto)
     const id = crypto.randomUUID()
-    d().cuentas[id] = { id, nombre: nom, asistente: asis, whatsapp: numero, estado: 'pendiente', codigoAlta: codigo, creadaEn: t, verificadaEn: null, venceEn: null, recordatorioEn: null, contactos: [], sumas: 0, mensajes: [], uso: {}, avisos: {}, envios: [] }
+    d().cuentas[id] = { id, nombre: nom, asistente: asis, whatsapp: numero, estado: 'pendiente', codigoAlta: codigo, creadaEn: t, verificadaEn: null, venceEn: null, contactos: [], sumas: 0, mensajes: [], uso: {}, avisos: {}, envios: [], negocio, tokenConexion: crypto.randomBytes(18).toString('base64url'), linkEnviadoEn: null, ayudaEnviadaEn: null, conectoEn: null, ia: null, primerEnvioEn: null, primeraRespuestaEn: null, diasActivos: [], toques: {} }
     guardar()
     log('alta', { cuenta: id })
     return { cuenta: id, codigo, mensaje_de_alta: `hola ${codigo}`, numero }
   }
 
+  function limpiarNegocio(datos = {}, previo = {}) {
+    const n = { ...previo }
+    for (const k of Object.keys(CAMPOS_NEGOCIO)) if (typeof datos[k] === 'string') n[k] = datos[k].replace(/\s+/g, ' ').trim().slice(0, 600)
+    for (const k of Object.keys(n)) if (!n[k]) delete n[k]
+    return n
+  }
+
+  const linkConexion = (cu) => `${String(c.urlBase).replace(/\/$/, '')}/conectar/${cu.tokenConexion}`
+
+  // Mensajes del sistema al propio usuario: uno o varios (un WhatsApp por elemento).
   async function mandarSistema(cu, texto) {
     try {
-      await linea.enviar(cu.whatsapp, texto)
+      for (const parte of [].concat(texto)) await linea.enviar(cu.whatsapp, parte)
       return true
     } catch (error) {
       log('error_envio_sistema', { cuenta: cu.id, error: error.message })
@@ -157,7 +178,11 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
       registrarMensaje(pendiente, { dir: 'in', numero, quien: 'vos', texto: cuerpo })
       guardar()
       log('alta_verificada', { cuenta: pendiente.id })
-      await mandarSistema(pendiente, `Listo, ${primerNombre(pendiente.nombre)}. ${pendiente.asistente} ya está activo por ${c.diasPrueba} días (hasta el ${fechaAR(pendiente.venceEn)}). Conectalo desde tu ChatGPT, Claude o Grok y pedile que le escriba a quien quieras.`)
+      // Alta con sorpresa: el asistente contesta al toque con el link a la página de conexión guiada.
+      if (await mandarSistema(pendiente, BIENVENIDA(pendiente, linkConexion(pendiente)))) {
+        pendiente.linkEnviadoEn = ahora()
+        guardar()
+      }
       return { tipo: 'alta', cuenta: pendiente.id }
     }
 
@@ -175,6 +200,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     if (deContacto) {
       const contacto = deContacto.contactos.find((x) => x.numero === numero)
       registrarMensaje(deContacto, { dir: 'in', numero, quien: contacto.nombre, texto: cuerpo })
+      deContacto.primeraRespuestaEn ??= t
       let avisado = false
       if (activa(deContacto, t) && usoHoy(deContacto.avisos, t) < c.avisosDia) {
         sumarUso(deContacto.avisos, 1, t)
@@ -308,6 +334,9 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
       `mensajes (${partes.length} WhatsApp, uno por renglón, en este orden):`,
       ...partes.map((p, i) => `${i + 1}. ${p}`),
       destino.tercero ? 'El primer mensaje lleva la presentación de tu asistente (la agrega el sistema, siempre).' : '',
+      resumenNegocio(cu)
+        ? `Negocio de la persona (escribí con esta voz y estos datos, sin inventar precios): ${resumenNegocio(cu)}`
+        : 'Todavía no sé nada del negocio de la persona: si te cuenta qué hace, sus precios o cómo habla, guardalo con mi_negocio.',
       'Mostrale esta vista previa a la persona y, solo si dice que sí, llamá a enviar_mensaje con este borrador_id.',
     ].filter(Boolean).join('\n')
     return { texto: texto2, borrador_id: id, partes }
@@ -337,6 +366,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
       try {
         await linea.enviar(b.numero, b.partes[i])
         registro.enviadas += 1
+        cu.primerEnvioEn ??= t
         registrarMensaje(cu, { dir: 'out', numero: b.numero, quien: b.tercero ? b.nombre : 'vos', texto: b.partes[i] })
       } catch (e) {
         error = e
@@ -374,18 +404,122 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
   }
 
   // ---------- tareas periódicas (cron) ----------
+  // Números reales de la semana de una cuenta (para el resumen del día 6 y las métricas).
+  function numeros(cu) {
+    return {
+      enviados: cu.mensajes.filter((m) => m.dir === 'out').length,
+      respuestas: cu.mensajes.filter((m) => m.dir === 'in' && m.quien !== 'vos').length,
+      contactos: cu.sumas,
+    }
+  }
+
+  // Corre cada 30 s. Ayuda si no conectó su IA a los 3 min del link; toques de los días 1, 2, 5 y 6 (una vez, en horario).
+  // Con textos_aprobados=false no sale nada: se informa como 'bloqueado' (una vez por cuenta y texto, en memoria).
+  const bloqueadosAvisados = new Set()
   async function tareasPeriodicas() {
     const t = ahora()
     const hechos = []
+    const bloqueado = (tipo, cu) => {
+      const k = `${cu.id}:${tipo}`
+      if (bloqueadosAvisados.has(k)) return
+      bloqueadosAvisados.add(k)
+      log('texto_sin_aprobar', { tipo, cuenta: cu.id })
+      hechos.push({ tipo: 'bloqueado', toque: tipo, cuenta: cu.id })
+    }
     for (const cu of cuentas()) {
-      if (!activa(cu, t) || cu.recordatorioEn) continue
-      if (t < cu.verificadaEn + c.diaRecordatorio * DIA || !enHorario(t)) continue
-      cu.recordatorioEn = t
-      guardar()
-      await mandarSistema(cu, textoRecordatorio(cu, c))
-      hechos.push({ tipo: 'recordatorio', cuenta: cu.id })
+      if (!activa(cu, t)) continue
+      cu.toques ||= {}
+      if (cu.linkEnviadoEn && !cu.conectoEn && !cu.ayudaEnviadaEn && t - cu.linkEnviadoEn >= c.ayudaConexionMin * MIN) {
+        if (!c.textos_aprobados) bloqueado('ayuda_conexion', cu)
+        else {
+          cu.ayudaEnviadaEn = t
+          guardar()
+          await mandarSistema(cu, AYUDA_CONEXION(cu, linkConexion(cu)))
+          hechos.push({ tipo: 'ayuda_conexion', cuenta: cu.id })
+        }
+      }
+      for (const [toque, dia] of Object.entries(DIAS_TOQUE)) {
+        const desde = cu.verificadaEn + dia * DIA
+        if (cu.toques[toque] || t < desde || t >= desde + DIA || !enHorario(t)) continue
+        if (!c.textos_aprobados) { bloqueado(toque, cu); continue }
+        cu.toques[toque] = t
+        guardar()
+        await mandarSistema(cu, TOQUES[toque](cu, { ...numeros(cu), diasRestantes: diasRestantes(cu, t), precio: c.precioMensual }))
+        hechos.push({ tipo: toque, cuenta: cu.id })
+      }
     }
     return hechos
+  }
+
+  // ---------- memoria chica del negocio ----------
+  function resumenNegocio(cu) {
+    const n = cu.negocio || {}
+    return Object.entries(CAMPOS_NEGOCIO).filter(([k]) => n[k]).map(([k, et]) => `${et}: ${n[k]}`).join(' · ')
+  }
+
+  function negocio(cuentaId, datos = {}) {
+    const cu = cuentaDe(cuentaId)
+    const cambia = Object.keys(CAMPOS_NEGOCIO).some((k) => typeof datos[k] === 'string')
+    if (cambia) {
+      cu.negocio = limpiarNegocio(datos, cu.negocio)
+      guardar()
+    }
+    const n = cu.negocio || {}
+    const lineas = Object.entries(CAMPOS_NEGOCIO).map(([k, et]) => `${et}: ${n[k] || '(sin cargar)'}`)
+    return { texto: [cambia ? 'Guardado. Así quedó tu negocio:' : 'Tu negocio:', ...lineas, 'Lo uso para escribir tus mensajes con tu voz.'].join('\n') }
+  }
+
+  // ---------- conexión de la IA y página guiada ----------
+  // Cada pedido MCP autenticado: la primera vez marca "conectó" (y con qué IA); además cuenta días activos.
+  function registrarActividad(cuentaId, cliente) {
+    const cu = d().cuentas[cuentaId]
+    if (!cu) return
+    const t = ahora()
+    let cambio = false
+    if (!cu.conectoEn) { cu.conectoEn = t; cu.ia = detectarIA(cliente); cambio = true; log('ia_conectada', { cuenta: cu.id, ia: cu.ia }) }
+    cu.diasActivos ||= []
+    const hoy = diaAR(t)
+    if (!cu.diasActivos.includes(hoy)) { cu.diasActivos.push(hoy); cambio = true }
+    if (cambio) guardar()
+  }
+
+  function pedidosSugeridos(cu) {
+    const contacto = cu.contactos[0]?.nombre
+    return [
+      { texto: 'Mandame un WhatsApp con lo que podés hacer por mí' },
+      contacto
+        ? { texto: `Escribile a ${contacto} para [lo que necesites]`, nota: `Ya tenés a ${contacto} como contacto. Completá el final antes de mandarlo.` }
+        : { texto: 'Sumá a [nombre] ([su WhatsApp]) como contacto y escribile para [lo que necesites]', nota: 'Tu asistente solo le escribe a vos y a hasta 3 contactos que sumes. Completá lo que está entre corchetes.' },
+      { texto: 'Guardá en mi negocio que hago [qué hacés], que mis precios son [tus precios] y que hablo [cómo hablás con tus clientes]', nota: 'Con esto escribe con tu voz y sin inventar precios.' },
+    ]
+  }
+
+  function vistaConexion(token) {
+    const cu = cuentas().find((x) => x.tokenConexion && x.tokenConexion === String(token || ''))
+    if (!cu || cu.estado !== 'activa') return null
+    return { nombre: primerNombre(cu.nombre), asistente: cu.asistente, conectado: Boolean(cu.conectoEn), ia: cu.ia, pedidos: cu.conectoEn ? pedidosSugeridos(cu) : [] }
+  }
+
+  // ---------- métricas de la tanda ----------
+  function metricas() {
+    const t = ahora()
+    const iso = (x) => (x ? new Date(x).toISOString() : null)
+    const lista = cuentas().map((cu) => ({
+      nombre: cu.nombre,
+      asistente: cu.asistente,
+      estado: cu.estado === 'pendiente' ? 'sin verificar' : (activa(cu, t) ? 'activa' : 'vencida'),
+      alta: iso(cu.creadaEn),
+      verifico: iso(cu.verificadaEn),
+      conecto_ia: iso(cu.conectoEn),
+      ia: cu.ia || null,
+      primer_envio: iso(cu.primerEnvioEn),
+      primera_respuesta: iso(cu.primeraRespuestaEn),
+      dias_activos: (cu.diasActivos || []).length,
+      ...(cu.estado === 'activa' ? numeros(cu) : {}),
+      mensajes_a_la_linea: cu.mensajes.filter((m) => m.quien === 'vos' && m.dir === 'in').length,
+    }))
+    const contar = (k) => lista.filter((x) => x[k]).length
+    return { embudo: { altas: lista.length, verificaron: contar('verifico'), conectaron_ia: contar('conecto_ia'), primer_envio: contar('primer_envio'), primera_respuesta: contar('primera_respuesta') }, cuentas: lista }
   }
 
   // ---------- ingreso (OAuth) ----------
@@ -407,6 +541,12 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     enviar,
     verRespuestas,
     tareasPeriodicas,
+    negocio,
+    resumenNegocio: (cuentaId) => resumenNegocio(cuentaDe(cuentaId)),
+    registrarActividad,
+    vistaConexion,
+    metricas,
+    linkConexion: (cuentaId) => linkConexion(cuentaDe(cuentaId)),
     cuentaParaIngreso,
     existeCuenta: (id) => Boolean(d().cuentas[id] && d().cuentas[id].estado === 'activa'),
     mandarSistema: (cuentaId, texto) => mandarSistema(cuentaDe(cuentaId), texto),

@@ -6,9 +6,11 @@ export const INSTRUCCIONES = 'Sos el panel del asistente de WhatsApp de esta per
   + 'Para mandar un WhatsApp son dos pasos: preparar_mensaje arma el borrador y muestra la vista previa (no envía nada); '
   + 'mostrásela a la persona y, solo si dice que sí, llamá a enviar_mensaje con el borrador_id. '
   + 'No saludes ni presentes al asistente en el texto: el sistema agrega solo "Hola, soy <asistente>, el asistente de <nombre>." a los mensajes a contactos. '
-  + 'Escribí en el tono de la persona, corto, un WhatsApp por renglón. Para ver qué contestaron, ver_respuestas.'
+  + 'Escribí en el tono de la persona, corto, un WhatsApp por renglón. Para ver qué contestaron, ver_respuestas. '
+  + 'mi_negocio guarda qué hace la persona, sus precios y cómo habla: si te lo cuenta ("guardá que mis precios son..."), guardalo y usalo al escribir.'
 
-export function registrarHerramientasPrueba(servidor, { motor, z, auditar = () => {} }) {
+// cuenta: la del token de este pedido (el servidor MCP se arma por pedido), para personalizar descripciones.
+export function registrarHerramientasPrueba(servidor, { motor, z, auditar = () => {}, cuenta: cuentaPedido = null }) {
   const envolver = (nombre, fn) => async (args, extra) => {
     const cuenta = extra?.authInfo?.extra?.user_id
     const reg = { herramienta: nombre, cuenta, cliente: extra?.authInfo?.extra?.client }
@@ -25,6 +27,7 @@ export function registrarHerramientasPrueba(servidor, { motor, z, auditar = () =
     }
   }
   const lectura = { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
+  const negocioDe = (cuenta) => { try { return cuenta ? motor.resumenNegocio(cuenta).slice(0, 700) : '' } catch { return '' } }
   const contacto = z.string().min(1).max(60)
 
   servidor.registerTool('estado', {
@@ -53,7 +56,8 @@ export function registrarHerramientasPrueba(servidor, { motor, z, auditar = () =
 
   servidor.registerTool('preparar_mensaje', {
     title: 'Preparar un WhatsApp (borrador)',
-    description: 'Arma un borrador de WhatsApp y devuelve la vista previa exacta y un borrador_id. NO envía nada. Cada renglón del texto sale como un WhatsApp aparte (máximo 300 caracteres por renglón y 5 renglones). A los contactos, el sistema agrega al principio la presentación del asistente: no la escribas vos. El borrador vence en 10 minutos y sirve una sola vez.',
+    description: 'Arma un borrador de WhatsApp y devuelve la vista previa exacta y un borrador_id. NO envía nada. Cada renglón del texto sale como un WhatsApp aparte (máximo 300 caracteres por renglón y 5 renglones). A los contactos, el sistema agrega al principio la presentación del asistente: no la escribas vos. El borrador vence en 10 minutos y sirve una sola vez.'
+      + (negocioDe(cuentaPedido) ? ` Escribí con la voz y los datos del negocio de esta persona (${negocioDe(cuentaPedido)}); no inventes precios.` : ' Si la persona te cuenta qué hace, sus precios o cómo habla, guardalo con mi_negocio.'),
     inputSchema: {
       para: z.string().min(1).max(60).describe('"yo" para escribirle a la persona misma, o el nombre (o número) de un contacto sumado'),
       texto: z.string().min(1).max(2000).describe('El mensaje; un renglón por WhatsApp'),
@@ -67,6 +71,17 @@ export function registrarHerramientasPrueba(servidor, { motor, z, auditar = () =
     inputSchema: { borrador_id: z.string().min(4).max(64).describe('El borrador_id que devolvió preparar_mensaje') },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   }, envolver('enviar_mensaje', (cuenta, a) => motor.enviar(cuenta, a)))
+
+  servidor.registerTool('mi_negocio', {
+    title: 'Mi negocio (memoria)',
+    description: 'Ve o actualiza la memoria chica del negocio de la persona: qué hace, precios y servicios, y cómo habla con sus clientes. Sin argumentos, la muestra. Con algún campo, lo reemplaza y guarda (los demás quedan igual; texto vacío lo borra). Usala cuando la persona diga cosas como "guardá que mis precios son..." o te cuente de su negocio. preparar_mensaje usa esta info para escribir con su voz.',
+    inputSchema: {
+      que_hace: z.string().max(600).optional().describe('Qué hace la persona o su negocio, en sus palabras'),
+      precios: z.string().max(600).optional().describe('Precios y servicios, tal cual los dijo'),
+      como_hablo: z.string().max(600).optional().describe('Cómo habla con sus clientes: tono, trato (vos/usted), frases típicas'),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, envolver('mi_negocio', (cuenta, a) => motor.negocio(cuenta, a)))
 
   servidor.registerTool('ver_respuestas', {
     title: 'Ver respuestas',

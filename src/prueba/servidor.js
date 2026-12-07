@@ -2,9 +2,11 @@
 // Cada persona entra con SU WhatsApp: le llega un código de 6 dígitos por la línea de prueba y el token queda atado a su cuenta.
 import crypto from 'node:crypto'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { crearProveedor, cabecerasPagina, paginaMensaje, ESTILO, esc } from '../mcp-oauth.js'
 import { anexarJsonl } from '../panel.js'
 import { registrarHerramientasPrueba, INSTRUCCIONES } from './herramientas.js'
+import { paginaConexion, CSP_CONEXION } from './pagina-conexion.js'
 
 const MIN = 60_000
 const hash = (t) => crypto.createHash('sha256').update(String(t)).digest('hex')
@@ -104,11 +106,32 @@ export async function iniciarServidorPrueba({ motor, puerto, urlPublica, dirDato
     conceder(id, { id: c.cuenta, org_id: 'prueba' }, res, { ip })
   })
 
-  // ---------- alta (solo admin, en loopback; la página pública de alta es de una fase siguiente) ----------
-  app.post('/admin/alta', express.json({ limit: '8kb' }), (req, res) => {
+  // ---------- página de conexión guiada (link que llega por WhatsApp en el alta) ----------
+  app.use('/publico', express.static(fileURLToPath(new URL('./publico/', import.meta.url)), { maxAge: '1h', index: false }))
+  app.get('/conectar/:token', (req, res) => {
+    res.set({ ...cabecerasPagina(), 'Content-Security-Policy': CSP_CONEXION })
+    const vista = motor.vistaConexion(req.params.token)
+    if (!vista) return res.status(404).send(paginaMensaje('Este link no es válido o la prueba ya no está activa.'))
+    res.type('html').send(paginaConexion({ vista, token: req.params.token, urlMcp: recurso.href }))
+  })
+  app.get('/conectar/:token/estado', (req, res) => {
+    res.set('Cache-Control', 'no-store')
+    const vista = motor.vistaConexion(req.params.token)
+    if (!vista) return res.status(404).json({ error: 'no encontrado' })
+    res.json({ conectado: vista.conectado, ia: vista.ia, pedidos: vista.pedidos })
+  })
+
+  // ---------- admin (solo en loopback; la página pública de alta es de una fase siguiente) ----------
+  const esAdmin = (req) => {
     const enviada = String(req.get('authorization') || '').replace(/^Bearer\s+/i, '')
-    const ok = claveAdmin.length >= 16 && enviada.length === claveAdmin.length && crypto.timingSafeEqual(Buffer.from(enviada), Buffer.from(claveAdmin))
-    if (!ok) return res.status(401).json({ error: 'no autorizado' })
+    return claveAdmin.length >= 16 && enviada.length === claveAdmin.length && crypto.timingSafeEqual(Buffer.from(enviada), Buffer.from(claveAdmin))
+  }
+  app.get('/admin/metricas', (req, res) => {
+    if (!esAdmin(req)) return res.status(401).json({ error: 'no autorizado' })
+    res.set('Cache-Control', 'no-store').json(motor.metricas())
+  })
+  app.post('/admin/alta', express.json({ limit: '8kb' }), (req, res) => {
+    if (!esAdmin(req)) return res.status(401).json({ error: 'no autorizado' })
     try {
       res.json(motor.alta(req.body || {}))
     } catch (error) {
@@ -119,8 +142,11 @@ export async function iniciarServidorPrueba({ motor, puerto, urlPublica, dirDato
   // ---------- MCP ----------
   const auth = bearer.requireBearerAuth({ verifier: proveedor, resourceMetadataUrl: router.getOAuthProtectedResourceMetadataUrl(recurso) })
   app.post('/mcp', auth, express.json({ limit: '256kb' }), async (req, res) => {
-    const servidor = new McpServer({ name: 'asistente-prueba', title: 'Asistente de WhatsApp (prueba)', version: '0.1.0' }, { instructions: INSTRUCCIONES })
-    registrarHerramientasPrueba(servidor, { motor, z, auditar })
+    const cuenta = req.auth?.extra?.user_id
+    // La primera llamada autenticada prende el indicador verde de la página de conexión.
+    try { motor.registrarActividad(cuenta, (req.body?.method === 'initialize' && req.body.params?.clientInfo?.name) || req.auth?.extra?.client) } catch (error) { log.error?.('actividad', error.message) }
+    const servidor = new McpServer({ name: 'asistente-prueba', title: 'Asistente de WhatsApp (prueba)', version: '0.2.0' }, { instructions: INSTRUCCIONES })
+    registrarHerramientasPrueba(servidor, { motor, z, auditar, cuenta })
     const transporte = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
     res.on('close', () => { transporte.close(); servidor.close() })
     try {
@@ -136,7 +162,11 @@ export async function iniciarServidorPrueba({ motor, puerto, urlPublica, dirDato
   app.delete('/mcp', auth, noPermitido)
 
   return new Promise((resolve, reject) => {
-    const server = app.listen(puerto, host, () => resolve({ server, url: recurso.href, puerto: server.address().port, cerrar: () => new Promise((r) => { server.close(r); server.closeAllConnections?.() }) }))
+    // Express 5 llama al callback también con error (ej. puerto ocupado).
+    const server = app.listen(puerto, host, (error) => {
+      if (error) return reject(error)
+      resolve({ server, url: recurso.href, puerto: server.address().port, cerrar: () => new Promise((r) => { server.close(r); server.closeAllConnections?.() }) })
+    })
     server.on('error', reject)
   })
 }

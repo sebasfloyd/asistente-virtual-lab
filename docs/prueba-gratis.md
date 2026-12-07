@@ -1,4 +1,4 @@
-# Prueba gratis de 7 días (fase 1: motor multi-persona)
+# Prueba gratis de 7 días (fases 1 y 2)
 
 Cada persona conecta su ChatGPT, Claude o Grok a un conector MCP y tiene "su" asistente (ej. "Max") que escribe por WhatsApp
 desde **una línea de prueba compartida**. Código en `src/prueba/`, tests en `test/prueba-*.test.js`.
@@ -7,16 +7,20 @@ desde **una línea de prueba compartida**. Código en `src/prueba/`, tests en `t
 
 ```bash
 npm run prueba                                        # servidor en http://localhost:8820/mcp, línea simulada
-npm run prueba:alta -- "Lucas Pérez" Max "11 2222-3333"   # en otra terminal: da el alta y muestra "hola XXXXXX"
+npm run prueba:alta -- "Lucas Pérez" Max "11 2222-3333" --hace "Clases de guitarra"   # otra terminal; --precios y --tono opcionales
 # en la terminal del servidor, simular que Lucas escribe:  5491122223333 hola XXXXXX
+# ahí aparece la bienvenida con el link a la página de conexión (/conectar/<token>): abrilo en el navegador
+npm run prueba:metricas                               # embudo de la tanda: alta → verificó → conectó IA → envío → respuesta
 ```
+
+Textos automáticos: ver `docs/mensajes_prueba.md`. Sin `PRUEBA_TEXTOS_APROBADOS=true` solo sale la bienvenida (aprobada).
 
 Lo que "sale" por WhatsApp se ve en la terminal del servidor. Para conectarlo a ChatGPT de verdad: un túnel
 (ngrok) y `PRUEBA_URL_PUBLICA=https://...` antes de `npm run prueba`; el código de ingreso llega a la terminal.
 Tests: `npm test` (dependencias: ver `docs/chatgpt.md`, mismo `npm install --no-save`).
 
 Variables: `PRUEBA_LINEA` (`simulada` | `baileys`), `PRUEBA_ENVIO_REAL` (`true` para que salga de verdad con Baileys),
-`PRUEBA_PUERTO` (8820), `PRUEBA_URL_PUBLICA`, `PRUEBA_DIR` (`data/prueba`), `PRUEBA_TOPE_LINEA` (150), `PRUEBA_TOPE_USUARIO` (20).
+`PRUEBA_TEXTOS_APROBADOS` (`false`), `PRUEBA_PUERTO` (8820), `PRUEBA_URL_PUBLICA`, `PRUEBA_DIR` (`data/prueba`), `PRUEBA_TOPE_LINEA` (150), `PRUEBA_TOPE_USUARIO` (20).
 
 ## Decisiones tomadas
 
@@ -32,10 +36,15 @@ Variables: `PRUEBA_LINEA` (`simulada` | `baileys`), `PRUEBA_ENVIO_REAL` (`true` 
 - **Vencida**: no puede sumar, preparar ni enviar (mensaje con cómo seguir: su línea + USD 39/mes); sí puede ver estado y respuestas. Las respuestas que llegan después se guardan pero no se avisan.
 - **Desconocidos**: no se les contesta; se guarda número y hora (sin el texto).
 - Mismo texto al mismo número en menos de 10 min: no se repite. Auditoría en `logs/prueba-auditoria.jsonl` sin textos.
+- **Página de conexión** (`/conectar/<token>`): un token al azar por cuenta, llega solo por WhatsApp. Muestra nombre, asistente y nombre del primer contacto; nada más. Sistema visual de ruptiveai.com/asistente (naranja #f56300, Geist e isotipo servidos desde el propio servidor). El indicador consulta `/conectar/<token>/estado` cada 3 s (polling: más simple que SSE detrás de nginx).
+- **"Conectó"** = la primera llamada MCP autenticada de esa cuenta. Qué IA es se deduce del nombre del cliente (`initialize` o registro OAuth): ChatGPT, Claude, Grok u "Otra IA".
+- **Pedidos sugeridos**: no hay recordatorios en el motor, así que el tercero es "Guardá en mi negocio que…" (llena la memoria). El segundo nombra al primer contacto si ya hay uno; si no, pide sumarlo.
+- **Memoria del negocio**: 3 campos (qué hace, precios, cómo habla; 600 caracteres c/u). Entra en la descripción de `preparar_mensaje` de esa cuenta (el servidor MCP se arma por pedido) y en la vista previa del borrador.
+- **Textos automáticos**: la bienvenida sale siempre (aprobada). Ayuda a los 3 min y toques de días 1, 2, 5 y 6 quedan frenados por `textos_aprobados=false`; el cron corre cada 30 s y registra el bloqueo una vez. Si se aprueban tarde, un toque cuyo día ya pasó no se manda.
 
 ## Qué falta para producción
 
-1. Texto definitivo del recordatorio del día 5 (hoy es un placeholder marcado `TODO` en `textoRecordatorio`, `src/prueba/motor.js`) y decidir si se avisa también al vencer.
+1. Que Seba apruebe `docs/mensajes_prueba.md` y arrancar con `PRUEBA_TEXTOS_APROBADOS=true`. Decidir si se avisa también al vencer.
 2. Página pública de alta (hoy el alta es `POST /admin/alta` con clave de admin, solo desde la compu del servidor).
 3. Chip prepago, vincularlo por QR (`PRUEBA_LINEA=baileys`) y probar con `PRUEBA_ENVIO_REAL=false` primero; después `true`. Ver el QR: hoy solo por la terminal.
 4. Probar con Baileys real los chats que llegan como `@lid` sin número: si no se resuelve el número, la respuesta cae como desconocida.
@@ -45,3 +54,6 @@ Variables: `PRUEBA_LINEA` (`simulada` | `baileys`), `PRUEBA_ENVIO_REAL` (`true` 
 8. Cobro con Stripe y migración de contactos y mensajes a la línea propia de la persona.
 9. Términos y aviso de privacidad (se guardan mensajes de terceros) y forma de borrar una cuenta a pedido.
 10. Probar el conector desde ChatGPT, Claude y Grok reales (Grok: confirmar su callback de OAuth y sumarlo a `REDIRECTS_PRUEBA`).
+11. Video de 40 s para la página de conexión (hoy un hueco marcado TODO en `src/prueba/pagina-conexion.js`).
+12. Verificar los pasos de Grok (marcados "a confirmar") y revisar en vivo los menús de ChatGPT y Claude.
+13. Bandeja para leer lo que las personas le contestan a la línea (check-in del día 2, ayuda); hoy solo hay un conteo en métricas.
