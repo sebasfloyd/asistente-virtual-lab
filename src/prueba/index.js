@@ -31,7 +31,7 @@ const linea = tipoLinea === 'baileys'
   : crearLineaSimulada({ numero: env.PRUEBA_NUMERO_LINEA || '5491100000000' })
 
 const puerto = Number(env.PRUEBA_PUERTO || 8820)
-const config = { urlBase: env.PRUEBA_URL_PUBLICA || `http://localhost:${puerto}`, textos_aprobados: env.PRUEBA_TEXTOS_APROBADOS === 'true' }
+const config = { urlBase: env.PRUEBA_URL_PUBLICA || `http://localhost:${puerto}`, textos_aprobados: env.PRUEBA_TEXTOS_APROBADOS !== 'false', adminWhatsapp: env.PRUEBA_ADMIN_WHATSAPP || '' }
 if (env.PRUEBA_TOPE_LINEA) config.topeLineaDia = Number(env.PRUEBA_TOPE_LINEA)
 if (env.PRUEBA_TOPE_USUARIO) config.topeUsuarioDia = Number(env.PRUEBA_TOPE_USUARIO)
 if (tipoLinea === 'simulada') config.pausaMs = [0, 0]
@@ -40,7 +40,7 @@ const motor = crearMotor({ almacen: crearAlmacen(path.join(dirDatos, 'prueba.jso
 linea.alRecibir((m) => motor.recibir(m))
 
 const servidor = await iniciarServidorPrueba({ motor, puerto, urlPublica: env.PRUEBA_URL_PUBLICA, dirDatos, claveAdmin, log: console })
-console.log(`Prueba gratis: MCP en ${servidor.url} · línea ${tipoLinea}${config.textos_aprobados ? ' · textos aprobados' : ' · textos SIN aprobar (ayuda y toques no salen)'}${tipoLinea === 'baileys' ? (env.PRUEBA_ENVIO_REAL === 'true' ? ' (envío REAL)' : ' (modo seco)') : ''} · datos en ${dirDatos}`)
+console.log(`Prueba gratis: MCP en ${servidor.url} · línea ${tipoLinea}${config.textos_aprobados ? ' · textos aprobados' : ' · textos APAGADOS (ayuda y toques no salen)'}${config.adminWhatsapp ? ` · bandeja → ${config.adminWhatsapp}` : ' · bandeja: solo se guarda'}${tipoLinea === 'baileys' ? (env.PRUEBA_ENVIO_REAL === 'true' ? ' (envío REAL)' : ' (modo seco)') : ''} · datos en ${dirDatos}`)
 
 const cron = setInterval(() => motor.tareasPeriodicas().then((h) => h.length && log('cron', { hechos: h.length })).catch((e) => log('cron_error', { e: e.message })), 30_000)
 cron.unref()

@@ -13,14 +13,15 @@ npm run prueba:alta -- "Lucas Pérez" Max "11 2222-3333" --hace "Clases de guita
 npm run prueba:metricas                               # embudo de la tanda: alta → verificó → conectó IA → envío → respuesta
 ```
 
-Textos automáticos: ver `docs/mensajes_prueba.md`. Sin `PRUEBA_TEXTOS_APROBADOS=true` solo sale la bienvenida (aprobada).
+Textos automáticos: ver `docs/mensajes_prueba.md` (aprobados el 7/12; `PRUEBA_TEXTOS_APROBADOS=false` apaga ayuda y toques).
+Bandeja: `PRUEBA_ADMIN_WHATSAPP=549...` recibe lo que las personas le escriben a la línea.
 
 Lo que "sale" por WhatsApp se ve en la terminal del servidor. Para conectarlo a ChatGPT de verdad: un túnel
 (ngrok) y `PRUEBA_URL_PUBLICA=https://...` antes de `npm run prueba`; el código de ingreso llega a la terminal.
 Tests: `npm test` (dependencias: ver `docs/chatgpt.md`, mismo `npm install --no-save`).
 
 Variables: `PRUEBA_LINEA` (`simulada` | `baileys`), `PRUEBA_ENVIO_REAL` (`true` para que salga de verdad con Baileys),
-`PRUEBA_TEXTOS_APROBADOS` (`false`), `PRUEBA_PUERTO` (8820), `PRUEBA_URL_PUBLICA`, `PRUEBA_DIR` (`data/prueba`), `PRUEBA_TOPE_LINEA` (150), `PRUEBA_TOPE_USUARIO` (20).
+`PRUEBA_TEXTOS_APROBADOS` (`true`), `PRUEBA_ADMIN_WHATSAPP` (vacío), `PRUEBA_PUERTO` (8820), `PRUEBA_URL_PUBLICA`, `PRUEBA_DIR` (`data/prueba`), `PRUEBA_TOPE_LINEA` (150), `PRUEBA_TOPE_USUARIO` (20).
 
 ## Decisiones tomadas
 
@@ -40,11 +41,12 @@ Variables: `PRUEBA_LINEA` (`simulada` | `baileys`), `PRUEBA_ENVIO_REAL` (`true` 
 - **"Conectó"** = la primera llamada MCP autenticada de esa cuenta. Qué IA es se deduce del nombre del cliente (`initialize` o registro OAuth): ChatGPT, Claude, Grok u "Otra IA".
 - **Pedidos sugeridos**: no hay recordatorios en el motor, así que el tercero es "Guardá en mi negocio que…" (llena la memoria). El segundo nombra al primer contacto si ya hay uno; si no, pide sumarlo.
 - **Memoria del negocio**: 3 campos (qué hace, precios, cómo habla; 600 caracteres c/u). Entra en la descripción de `preparar_mensaje` de esa cuenta (el servidor MCP se arma por pedido) y en la vista previa del borrador.
-- **Textos automáticos**: la bienvenida sale siempre (aprobada). Ayuda a los 3 min y toques de días 1, 2, 5 y 6 quedan frenados por `textos_aprobados=false`; el cron corre cada 30 s y registra el bloqueo una vez. Si se aprueban tarde, un toque cuyo día ya pasó no se manda.
+- **Textos automáticos** (aprobados por Seba el 7/12): bienvenida siempre; ayuda a los 3 min y toques de días 1, 2, 5 y 6 salen salvo con `textos_aprobados=false` (el cron corre cada 30 s y registra el bloqueo una vez). Un toque cuyo día ya pasó no se manda tarde.
+- **Bandeja mínima**: lo que la persona le escribe a la línea se guarda y se reenvía al WhatsApp de `PRUEBA_ADMIN_WHATSAPP` por la misma línea ("Prueba · Nombre (número): texto", máx. 300 caracteres, 50 por día). No cuenta en los topes de envío de la persona ni de la línea. Las respuestas de contactos no van a la bandeja.
 
 ## Qué falta para producción
 
-1. Que Seba apruebe `docs/mensajes_prueba.md` y arrancar con `PRUEBA_TEXTOS_APROBADOS=true`. Decidir si se avisa también al vencer.
+1. Decidir si se avisa también al vencer la prueba.
 2. Página pública de alta (hoy el alta es `POST /admin/alta` con clave de admin, solo desde la compu del servidor).
 3. Chip prepago, vincularlo por QR (`PRUEBA_LINEA=baileys`) y probar con `PRUEBA_ENVIO_REAL=false` primero; después `true`. Ver el QR: hoy solo por la terminal.
 4. Probar con Baileys real los chats que llegan como `@lid` sin número: si no se resuelve el número, la respuesta cae como desconocida.
@@ -56,4 +58,4 @@ Variables: `PRUEBA_LINEA` (`simulada` | `baileys`), `PRUEBA_ENVIO_REAL` (`true` 
 10. Probar el conector desde ChatGPT, Claude y Grok reales (Grok: confirmar su callback de OAuth y sumarlo a `REDIRECTS_PRUEBA`).
 11. Video de 40 s para la página de conexión (hoy un hueco marcado TODO en `src/prueba/pagina-conexion.js`).
 12. Verificar los pasos de Grok (marcados "a confirmar") y revisar en vivo los menús de ChatGPT y Claude.
-13. Bandeja para leer lo que las personas le contestan a la línea (check-in del día 2, ayuda); hoy solo hay un conteo en métricas.
+13. Configurar `PRUEBA_ADMIN_WHATSAPP=5491135618553` en el servidor (bandeja de Seba).

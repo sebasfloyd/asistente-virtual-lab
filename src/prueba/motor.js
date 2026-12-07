@@ -30,8 +30,11 @@ export const CONFIG_PRUEBA = {
   precioMensual: 'USD 39/mes',
   urlBase: 'http://localhost:8820', // donde vive la página de conexión (/conectar/<token>)
   ayudaConexionMin: 3, // si no conectó su IA a los 3 min del link, ayuda por WhatsApp
-  // Los textos de AYUDA_CONEXION y TOQUES son borradores (docs/mensajes_prueba.md): no salen hasta aprobarlos.
-  textos_aprobados: false,
+  // Textos de AYUDA_CONEXION y TOQUES (docs/mensajes_prueba.md), aprobados por Seba el 7/12. false los apaga.
+  textos_aprobados: true,
+  // Bandeja mínima: lo que la persona le escribe a la línea se reenvía a este WhatsApp (vacío = solo se guarda).
+  adminWhatsapp: '',
+  reenviosDia: 50,
 }
 
 export const CAMPOS_NEGOCIO = { que_hace: 'Qué hace', precios: 'Precios y servicios', como_hablo: 'Cómo habla' }
@@ -191,7 +194,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     if (usuario) {
       registrarMensaje(usuario, { dir: 'in', numero, quien: 'vos', texto: cuerpo })
       guardar()
-      return { tipo: 'usuario', cuenta: usuario.id }
+      return { tipo: 'usuario', cuenta: usuario.id, reenviado: await reenviarAlAdmin(usuario, numero, cuerpo, t) }
     }
 
     // 3) Un contacto que sumó alguien: va a esa persona (primero la prueba activa; si no, la última que lo tuvo).
@@ -218,6 +221,26 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     guardar()
     log('desconocido', { numero })
     return { tipo: 'desconocido' }
+  }
+
+  // Bandeja mínima: respuestas al check-in, a la ayuda, etc. van al WhatsApp del admin por la misma línea (tope diario).
+  async function reenviarAlAdmin(cu, numero, cuerpo, t) {
+    const admin = digitos(c.adminWhatsapp)
+    if (!admin || admin === numero) return false
+    d().linea.reenvios ||= {}
+    if (usoHoy(d().linea.reenvios, t) >= c.reenviosDia) { log('reenvio_tope', { cuenta: cu.id }); return false }
+    sumarUso(d().linea.reenvios, 1, t)
+    guardar()
+    const cabeza = `Prueba · ${cu.nombre} (${numero}): `
+    const resto = c.maxChars - cabeza.length
+    const texto = cabeza + (cuerpo.length > resto ? `${cuerpo.slice(0, resto - 1)}…` : cuerpo)
+    try {
+      await linea.enviar(admin, texto)
+      return true
+    } catch (error) {
+      log('reenvio_error', { cuenta: cu.id, error: error.message })
+      return false
+    }
   }
 
   // ---------- herramientas por cuenta ----------
@@ -407,7 +430,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
   // Números reales de la semana de una cuenta (para el resumen del día 6 y las métricas).
   function numeros(cu) {
     return {
-      enviados: cu.mensajes.filter((m) => m.dir === 'out').length,
+      enviados: cu.mensajes.filter((m) => m.dir === 'out' && m.quien !== 'vos').length, // solo WhatsApp a contactos
       respuestas: cu.mensajes.filter((m) => m.dir === 'in' && m.quien !== 'vos').length,
       contactos: cu.sumas,
     }

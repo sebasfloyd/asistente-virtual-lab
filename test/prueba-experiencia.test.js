@@ -64,7 +64,7 @@ test('indicador: la primera llamada MCP marca conectado, con qué IA, y muestra 
 })
 
 test('ayuda a los 3 min si no conectó: bloqueada sin aprobación, sale una vez con aprobación, no sale si conectó', async () => {
-  const sin = armar()
+  const sin = armar({ config: { textos_aprobados: false } })
   await activar(sin, 'Lucas', 'Max', LUCAS)
   sin.reloj.avanzar(3 * MIN)
   const n = sin.linea.enviados.length
@@ -72,7 +72,7 @@ test('ayuda a los 3 min si no conectó: bloqueada sin aprobación, sale una vez 
   assert.equal(sin.linea.enviados.length, n, 'sin aprobar no sale')
   assert.deepEqual(await sin.motor.tareasPeriodicas(), [], 'el bloqueo se informa una sola vez')
 
-  const h = armar({ config: { textos_aprobados: true } })
+  const h = armar()
   const a = await activar(h, 'Lucas', 'Max', LUCAS)
   const b = await activar(h, 'Ana', 'Lola', ANA)
   h.motor.registrarActividad(b, 'Claude')
@@ -108,8 +108,8 @@ test('memoria del negocio: en el alta, ver, actualizar charlando y usarla al pre
   assert.equal(h.motor.negocio(a, { que_hace: 'x'.repeat(900) }).texto.includes('x'.repeat(601)), false, 'tope 600')
 })
 
-test('toques de los días 1, 2, 5 y 6: no salen sin aprobación', async () => {
-  const h = armar()
+test('toques de los días 1, 2, 5 y 6: no salen con la bandera apagada', async () => {
+  const h = armar({ config: { textos_aprobados: false } })
   await activar(h, 'Lucas', 'Max', LUCAS)
   const n = h.linea.enviados.length
   const bloqueados = []
@@ -121,15 +121,15 @@ test('toques de los días 1, 2, 5 y 6: no salen sin aprobación', async () => {
   assert.equal(h.linea.enviados.length, n, 'ningún toque salió')
 })
 
-test('toques aprobados: cada uno una vez, en su día y en horario; resumen del día 6 con números reales', async () => {
-  const h = armar({ config: { textos_aprobados: true } })
+test('toques aprobados (por defecto): cada uno una vez, en su día y en horario; resumen del día 6 con números reales', async () => {
+  const h = armar()
   const a = await activar(h, 'Lucas', 'Max', LUCAS)
   h.motor.registrarActividad(a, 'ChatGPT')
   h.motor.sumarContacto(a, { nombre: 'Martín', numero: MARTIN })
   h.motor.sumarContacto(a, { nombre: 'Sofi', numero: '5493511234567' })
   h.motor.quitarContacto(a, { contacto: 'Sofi' })
   await mandar(h, a, 'Martín', 'Te paso el presupuesto\nCualquier cosa avisá') // 2
-  await mandar(h, a, 'yo', 'Llamar a Martín') // 1
+  await mandar(h, a, 'yo', 'Llamar a Martín') // al propio usuario: no cuenta en "mandó"
   await h.linea.entrar(MARTIN, 'Dale')
   await h.linea.entrar(MARTIN, 'Gracias')
   await h.linea.entrar(LUCAS, 'esto no es una respuesta de un contacto')
@@ -147,7 +147,7 @@ test('toques aprobados: cada uno una vez, en su día y en horario; resumen del d
 
   const textos = h.linea.para(LUCAS)
   const resumen = textos.at(-2)
-  assert.equal(resumen, 'Tu semana con Max: mandó 3 mensajes, te contestaron 2 veces y sumaste 2 contactos.')
+  assert.equal(resumen, 'Tu semana con Max: mandó 2 mensajes, te contestaron 2 veces y sumaste 2 contactos.')
   assert.match(textos.at(-1), /conectá tu línea de WhatsApp y sigue igual por USD 39\/mes/)
   assert.ok(textos.some((x) => /a Max le quedan 2 días de prueba/.test(x)))
   assert.ok(textos.some((x) => /pedile a ChatGPT que le escriba a alguien real/.test(x)))
@@ -183,4 +183,29 @@ test('métricas del embudo por cuenta', async () => {
   const lucas = m.cuentas.find((x) => x.nombre === 'Lucas')
   assert.deepEqual([lucas.ia, lucas.dias_activos, lucas.enviados, lucas.respuestas, lucas.contactos], ['ChatGPT', 2, 1, 1, 1])
   assert.equal(m.cuentas.find((x) => x.nombre === 'Sin verificar').estado, 'sin verificar')
+})
+
+test('bandeja mínima: lo que la persona le escribe a la línea se reenvía al admin (tope diario)', async () => {
+  const ADMIN = '5491135618553'
+  const h = armar({ config: { adminWhatsapp: ADMIN, reenviosDia: 2 } })
+  const a = await activar(h, 'Lucas Pérez', 'Max', LUCAS)
+  assert.equal(h.linea.para(ADMIN).length, 0, 'el mensaje de alta no se reenvía')
+  h.motor.sumarContacto(a, { nombre: 'Martín', numero: MARTIN })
+  await h.linea.entrar(MARTIN, 'Dale')
+  assert.equal(h.linea.para(ADMIN).length, 0, 'las respuestas de contactos no van a la bandeja')
+  const r = await h.linea.entrar(LUCAS, 'Me costó encontrar el modo desarrollador')
+  assert.deepEqual([r.tipo, r.reenviado], ['usuario', true])
+  assert.deepEqual(h.linea.para(ADMIN), [`Prueba · Lucas Pérez (${LUCAS}): Me costó encontrar el modo desarrollador`])
+  assert.match(h.motor.verRespuestas(a, { contacto: 'yo' }).texto, /← vos: Me costó/, 'además se guarda')
+  await h.linea.entrar(LUCAS, 'x'.repeat(500))
+  assert.ok(h.linea.para(ADMIN)[1].length <= 300)
+  assert.equal((await h.linea.entrar(LUCAS, 'tercero del día')).reenviado, false, 'tope diario')
+  h.reloj.avanzar(DIA)
+  assert.equal((await h.linea.entrar(LUCAS, 'nuevo día')).reenviado, true)
+
+  const sin = armar()
+  await activar(sin, 'Lucas', 'Max', LUCAS)
+  const n = sin.linea.enviados.length
+  assert.equal((await sin.linea.entrar(LUCAS, 'hola')).reenviado, false)
+  assert.equal(sin.linea.enviados.length, n, 'sin PRUEBA_ADMIN_WHATSAPP solo se guarda')
 })

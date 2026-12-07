@@ -1,18 +1,16 @@
-# Mensajes automáticos de la prueba gratis (para aprobar)
+# Mensajes automáticos de la prueba gratis
 
-Cada renglón numerado es un WhatsApp aparte (máx. 300 caracteres). Entre `<…>` va lo que se completa solo.
-El código está en `src/prueba/textos.js`. **Mientras `PRUEBA_TEXTOS_APROBADOS` no sea `true`, ninguno de los
-borradores sale** (el servidor lo registra como "texto sin aprobar"). Para aprobar: corregí acá, pasá los cambios
-a `textos.js` y arrancá con `PRUEBA_TEXTOS_APROBADOS=true`.
+**Todos aprobados por Seba el 7/12/2026**, tal cual, con un ajuste: en el resumen del día 6, "mandó" cuenta solo los
+WhatsApp a contactos. Cada renglón numerado es un WhatsApp aparte (máx. 300 caracteres). Entre `<…>` va lo que se
+completa solo. El código está en `src/prueba/textos.js`. Para apagar la ayuda y los toques sin tocar código:
+`PRUEBA_TEXTOS_APROBADOS=false` (la bienvenida sale siempre). Un cambio de texto se hace acá y en `textos.js` a la vez.
 
 Todos van solo al WhatsApp de la propia persona. Los toques de días salen una vez, dentro de su día y entre 9 y 21 h AR.
 
-## Aprobado
+## Aprobados (7/12/2026, Seba)
 
 **Bienvenida** (al mandar "hola CÓDIGO", al toque)
 1. ¡Hola <Lucas>! Soy <Max>, tu asistente. En 2 minutos me conectás a tu ChatGPT y empiezo a trabajar: <link a la página de conexión>
-
-## Borradores (no salen hasta aprobar)
 
 **Ayuda para conectar** (a los 3 min del link, si todavía no conectó su IA; una vez)
 1. <Lucas>, vi que todavía no me conectaste. Si te trabaste, abrí de nuevo el link y elegí dónde usás la IA: son 4 pasos.
@@ -31,13 +29,14 @@ Todos van solo al WhatsApp de la propia persona. Los toques de días salen una v
 1. <Lucas>, a <Max> le quedan <2> días de prueba.
 2. Si te viene sirviendo, conectá tu propia línea de WhatsApp y sigue trabajando para vos por USD 39/mes.
 
-**Día 6: resumen con números reales**
+**Día 6: resumen con números reales** ("mandó" = solo WhatsApp a contactos)
 1. Tu semana con <Max>: mandó <N> mensajes, te contestaron <N> veces y sumaste <N> contactos.
 2. Para quedártelo: conectá tu línea de WhatsApp y sigue igual por USD 39/mes. Tus contactos y mensajes pasan con vos.
 
-Notas para decidir:
-- Día 2 y la ayuda piden "contestame acá": esas respuestas quedan guardadas en la cuenta de la persona y hoy solo se ven
-  como conteo en `npm run prueba:metricas` (columna "le escribió a la línea"). Falta una bandeja para leerlas.
+Notas:
+- Bandeja: lo que la persona le escribe a la línea (respuesta al check-in, a la ayuda, etc.) se guarda en su cuenta y
+  se reenvía por la misma línea al WhatsApp de `PRUEBA_ADMIN_WHATSAPP` como "Prueba · <Nombre> (<número>): <texto>"
+  (máx. 50 reenvíos por día; sin esa variable, solo se guarda).
 - Día 6 no tiene link para conectar la línea propia porque ese flujo todavía no existe.
-- Los números del resumen salen de la cuenta: "mandó" = WhatsApp que salieron (a contactos y a la persona),
-  "te contestaron" = mensajes recibidos de contactos, "contactos" = contactos que sumó en la prueba.
+- Números del resumen: "mandó" = WhatsApp que salieron a contactos (no cuenta los del sistema ni los que Max le manda a
+  la persona), "te contestaron" = mensajes recibidos de contactos, "contactos" = contactos que sumó en la prueba.
