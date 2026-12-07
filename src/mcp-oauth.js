@@ -9,11 +9,13 @@ import crypto from 'node:crypto';
 const MIN = 60_000;
 const hash = (t) => crypto.createHash('sha256').update(t).digest('hex');
 const azar = (n = 32) => crypto.randomBytes(n).toString('base64url');
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-export function crearProveedor({ errores, archivoEstado, recurso, usuarios, redirectsPermitidos = [], auditar, ttlAccesoSeg = 3600, ttlRefrescoDias = 30 }) {
+// Opcionales para otros ingresos (prueba gratis multi-persona): existeUsuario(id) reemplaza a usuarios[id],
+// paginaAutorizar({ id, cliente, redirect }) reemplaza la página de clave, y conceder(pedido, usuario, res) cierra el ingreso.
+export function crearProveedor({ errores, archivoEstado, recurso, usuarios = {}, existeUsuario = (id) => Boolean(usuarios[id]), paginaAutorizar = null, scopePorDefecto = 'panel', redirectsPermitidos = [], auditar, ttlAccesoSeg = 3600, ttlRefrescoDias = 30 }) {
   const { InvalidClientMetadataError, InvalidGrantError, InvalidTokenError, InvalidTargetError } = errores;
   // ---------- estado persistente ----------
   let estado = { clientes: {}, accesos: {}, refrescos: {} };
@@ -91,7 +93,7 @@ export function crearProveedor({ errores, archivoEstado, recurso, usuarios, redi
       if (!recursoOk(params.resource)) throw new InvalidTargetError('resource no corresponde a este servidor');
       const id = azar(24);
       pendientes.set(id, { cliente: cliente.client_id, nombre: nombreCliente(cliente), params: { ...params, resource: params.resource?.href }, exp: Date.now() + 10 * MIN });
-      res.status(200).set(cabecerasPagina()).send(paginaIngreso({ id, cliente: nombreCliente(cliente), redirect: params.redirectUri }));
+      res.status(200).set(cabecerasPagina()).send((paginaAutorizar || paginaIngreso)({ id, cliente: nombreCliente(cliente), redirect: params.redirectUri }));
     },
 
     async challengeForAuthorizationCode(cliente, codigo) {
@@ -106,7 +108,7 @@ export function crearProveedor({ errores, archivoEstado, recurso, usuarios, redi
       if (!c || c.cliente !== cliente.client_id || c.exp < Date.now()) throw new InvalidGrantError('código inválido o vencido');
       if (redirectUri && redirectUri !== c.params.redirectUri) throw new InvalidGrantError('redirect_uri no coincide');
       if (!recursoOk(resource)) throw new InvalidTargetError('resource no corresponde a este servidor');
-      const tok = emitir({ clienteId: cliente.client_id, clienteNombre: c.nombre, usuario: c.usuario, org: c.org, scopes: c.params.scopes?.length ? c.params.scopes : ['panel'], recursoTok: recurso.href });
+      const tok = emitir({ clienteId: cliente.client_id, clienteNombre: c.nombre, usuario: c.usuario, org: c.org, scopes: c.params.scopes?.length ? c.params.scopes : [scopePorDefecto], recursoTok: recurso.href });
       auditar({ evento: 'token_emitido', org: c.org, usuario: c.usuario, cliente: c.nombre, client_id: cliente.client_id });
       return tok;
     },
@@ -116,14 +118,14 @@ export function crearProveedor({ errores, archivoEstado, recurso, usuarios, redi
       const r = estado.refrescos[h];
       if (!r || r.client_id !== cliente.client_id || r.expiresAt < Date.now() / 1000) throw new InvalidGrantError('refresh token inválido o vencido');
       if (!recursoOk(resource)) throw new InvalidTargetError('resource no corresponde a este servidor');
-      if (!usuarios[r.user_id]) throw new InvalidGrantError('usuario deshabilitado');
+      if (!existeUsuario(r.user_id)) throw new InvalidGrantError('usuario deshabilitado');
       delete estado.refrescos[h]; // rotación: el viejo deja de servir
       return emitir({ clienteId: r.client_id, clienteNombre: r.client, usuario: r.user_id, org: r.org_id, scopes: r.scopes, recursoTok: r.resource });
     },
 
     async verifyAccessToken(token) {
       const a = estado.accesos[hash(token)];
-      if (!a || a.expiresAt < Date.now() / 1000 || !usuarios[a.user_id]) throw new InvalidTokenError('token inválido o vencido');
+      if (!a || a.expiresAt < Date.now() / 1000 || !existeUsuario(a.user_id)) throw new InvalidTokenError('token inválido o vencido');
       return { token, clientId: a.client_id, scopes: a.scopes, expiresAt: a.expiresAt, resource: new URL(a.resource), extra: { org_id: a.org_id, user_id: a.user_id, client: a.client, client_id: a.client_id } };
     },
 
@@ -155,11 +157,24 @@ export function crearProveedor({ errores, archivoEstado, recurso, usuarios, redi
       auditar({ evento: 'ingreso_fallido', ip, usuario: String(usuario || '').slice(0, 40), cliente: p.nombre });
       return res.status(401).send(paginaIngreso({ id: pedido, cliente: p.nombre, redirect: p.params.redirectUri, error: 'Usuario o contraseña incorrectos.' }));
     }
-    pendientes.delete(pedido);
     intentos.delete(ip);
+    conceder(pedido, u, res, { ip });
+  }
+
+  // Pedido /authorize vigente (o null).
+  function pedido(id) {
+    const p = pendientes.get(String(id || ''));
+    return p && p.exp >= Date.now() ? p : null;
+  }
+
+  // Cierra un ingreso válido: emite el código de un solo uso y vuelve al cliente (ChatGPT, Claude...).
+  function conceder(idPedido, u, res, extra = {}) {
+    const p = pedido(idPedido);
+    if (!p) return res.status(400).set(cabecerasPagina()).send(paginaMensaje('El pedido de ingreso venció. Volvé a conectar desde ChatGPT.'));
+    pendientes.delete(String(idPedido));
     const codigo = azar(32);
-    codigos.set(codigo, { cliente: p.cliente, nombre: p.nombre, params: p.params, usuario: u.id, org: u.org_id, exp: ahora + 5 * MIN });
-    auditar({ evento: 'ingreso_ok', ip, usuario: u.id, org: u.org_id, cliente: p.nombre, client_id: p.cliente });
+    codigos.set(codigo, { cliente: p.cliente, nombre: p.nombre, params: p.params, usuario: u.id, org: u.org_id, exp: Date.now() + 5 * MIN });
+    auditar({ evento: 'ingreso_ok', ...extra, usuario: u.id, org: u.org_id, cliente: p.nombre, client_id: p.cliente });
     const destino = new URL(p.params.redirectUri);
     destino.searchParams.set('code', codigo);
     if (p.params.state) destino.searchParams.set('state', p.params.state);
@@ -173,7 +188,7 @@ export function crearProveedor({ errores, archivoEstado, recurso, usuarios, redi
     for (const [k, v] of codigos) if (v.exp < t) codigos.delete(k);
   }, 5 * MIN).unref();
 
-  return { proveedor, manejarIngreso };
+  return { proveedor, manejarIngreso, pedido, conceder };
 }
 
 function claveIgual(a, b) {
@@ -182,7 +197,7 @@ function claveIgual(a, b) {
   return crypto.timingSafeEqual(ha, hb);
 }
 
-function cabecerasPagina() {
+export function cabecerasPagina() {
   return {
     'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https: http://localhost:* http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'",
     'X-Frame-Options': 'DENY',
@@ -191,7 +206,7 @@ function cabecerasPagina() {
   };
 }
 
-const ESTILO = `body{font-family:-apple-system,system-ui,sans-serif;background:#0b0b0c;color:#f2f2f2;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;padding:16px}
+export const ESTILO = `body{font-family:-apple-system,system-ui,sans-serif;background:#0b0b0c;color:#f2f2f2;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;padding:16px}
 main{max-width:380px;width:100%;background:#17171a;border:1px solid #2a2a2e;border-radius:14px;padding:28px}
 h1{font-size:20px;margin:0 0 6px}p{color:#b8b8be;font-size:14px;line-height:1.5}label{display:block;font-size:13px;margin:14px 0 6px;color:#cfcfd4}
 input{width:100%;box-sizing:border-box;padding:11px;border-radius:9px;border:1px solid #333;background:#0f0f11;color:#fff;font-size:15px}
@@ -214,6 +229,6 @@ ${error ? `<p class="err">${esc(error)}</p>` : ''}
 <button type="submit">Permitir acceso</button></form></main></body></html>`;
 }
 
-function paginaMensaje(m) {
+export function paginaMensaje(m) {
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Asistente</title><style>${ESTILO}</style></head><body><main><h1>Asistente</h1><p>${esc(m)}</p></main></body></html>`;
 }

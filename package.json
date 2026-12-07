@@ -14,6 +14,8 @@
     "revisar": "node --env-file-if-exists=.env src/revisar.js",
     "simulador": "node --env-file-if-exists=.env src/simulador.js",
     "chatgpt": "node --env-file-if-exists=.env src/index.js --chatgpt",
+    "prueba": "node --env-file-if-exists=.env src/prueba/index.js",
+    "prueba:alta": "node --env-file-if-exists=.env src/prueba/alta.js",
     "test": "node --test --test-reporter spec"
   },
   "dependencies": {}

@@ -1,0 +1,47 @@
+# Prueba gratis de 7 días (fase 1: motor multi-persona)
+
+Cada persona conecta su ChatGPT, Claude o Grok a un conector MCP y tiene "su" asistente (ej. "Max") que escribe por WhatsApp
+desde **una línea de prueba compartida**. Código en `src/prueba/`, tests en `test/prueba-*.test.js`.
+
+## Cómo correrlo en la compu (línea simulada, sin chip)
+
+```bash
+npm run prueba                                        # servidor en http://localhost:8820/mcp, línea simulada
+npm run prueba:alta -- "Lucas Pérez" Max "11 2222-3333"   # en otra terminal: da el alta y muestra "hola XXXXXX"
+# en la terminal del servidor, simular que Lucas escribe:  5491122223333 hola XXXXXX
+```
+
+Lo que "sale" por WhatsApp se ve en la terminal del servidor. Para conectarlo a ChatGPT de verdad: un túnel
+(ngrok) y `PRUEBA_URL_PUBLICA=https://...` antes de `npm run prueba`; el código de ingreso llega a la terminal.
+Tests: `npm test` (dependencias: ver `docs/chatgpt.md`, mismo `npm install --no-save`).
+
+Variables: `PRUEBA_LINEA` (`simulada` | `baileys`), `PRUEBA_ENVIO_REAL` (`true` para que salga de verdad con Baileys),
+`PRUEBA_PUERTO` (8820), `PRUEBA_URL_PUBLICA`, `PRUEBA_DIR` (`data/prueba`), `PRUEBA_TOPE_LINEA` (150), `PRUEBA_TOPE_USUARIO` (20).
+
+## Decisiones tomadas
+
+- **Persistencia: un JSON con escritura atómica** (tmp + fsync + rename, 0600). Un solo proceso, decenas de pruebas y cero dependencias nativas en el servidor; si pasa de unos cientos de cuentas activas, migrar a SQLite.
+- **Ingreso sin contraseña**: en el OAuth la persona pone su WhatsApp y le llega un código de 6 dígitos por la línea de prueba (10 min, 5 intentos, 4 códigos por hora). La respuesta es la misma exista o no la cuenta. El token queda atado a esa cuenta; ninguna herramienta recibe la cuenta como argumento.
+- **OAuth**: se reusa `src/mcp-oauth.js` (registro dinámico, PKCE S256, refresh con rotación, tokens hasheados), con ingreso enchufable. Callbacks aceptados: ChatGPT, Claude (claude.ai y claude.com) y loopback.
+- **Los 7 días corren desde la verificación** (el "hola CÓDIGO"), no desde el alta. Alta sin verificar vence a las 48 h. Una prueba por número: un número que ya la usó no puede repetir.
+- **El código de alta se acepta solo desde el número registrado**; desde otro número se le contesta que escriba desde el correcto.
+- **Topes**: cuentan WhatsApp reales (cada renglón es un mensaje). 20/día por persona y 150/día la línea. Los mensajes del sistema al propio usuario (códigos, "te contestó", recordatorio) no cuentan en esos topes; los avisos tienen su propio techo (40/día por persona).
+- **Horario 9 a 21 h AR** a contactos (se revisa al preparar y al enviar); al propio usuario, siempre. El recordatorio del día 5 sale solo en horario.
+- **Prefijo** "Hola, soy Max, el asistente de Lucas." en el primer renglón de cada envío a terceros (si no entra en 300 caracteres, va como mensaje aparte). Lo pone el servidor, no el modelo.
+- **Contactos**: hasta 3 a la vez y 6 altas en toda la prueba (para que quitar y sumar no sirva para escribirle a medio mundo). Un número que es contacto o usuario de otra prueba activa no se puede sumar. Al vencer una prueba sus contactos quedan libres.
+- **Vencida**: no puede sumar, preparar ni enviar (mensaje con cómo seguir: su línea + USD 39/mes); sí puede ver estado y respuestas. Las respuestas que llegan después se guardan pero no se avisan.
+- **Desconocidos**: no se les contesta; se guarda número y hora (sin el texto).
+- Mismo texto al mismo número en menos de 10 min: no se repite. Auditoría en `logs/prueba-auditoria.jsonl` sin textos.
+
+## Qué falta para producción
+
+1. Texto definitivo del recordatorio del día 5 (hoy es un placeholder marcado `TODO` en `textoRecordatorio`, `src/prueba/motor.js`) y decidir si se avisa también al vencer.
+2. Página pública de alta (hoy el alta es `POST /admin/alta` con clave de admin, solo desde la compu del servidor).
+3. Chip prepago, vincularlo por QR (`PRUEBA_LINEA=baileys`) y probar con `PRUEBA_ENVIO_REAL=false` primero; después `true`. Ver el QR: hoy solo por la terminal.
+4. Probar con Baileys real los chats que llegan como `@lid` sin número: si no se resuelve el número, la respuesta cae como desconocida.
+5. Despliegue en Hetzner: pm2, nginx con TLS, dominio bajo ruptiveai.com, `trust proxy` acorde al nginx, respaldo diario de `data/prueba/`.
+6. Alertas: línea desconectada o sesión cerrada, tope global alcanzado, errores de envío.
+7. Ritmo anti-bloqueo de la línea no oficial (pausas, tope de números nuevos por día) a validar con tráfico real.
+8. Cobro con Stripe y migración de contactos y mensajes a la línea propia de la persona.
+9. Términos y aviso de privacidad (se guardan mensajes de terceros) y forma de borrar una cuenta a pedido.
+10. Probar el conector desde ChatGPT, Claude y Grok reales (Grok: confirmar su callback de OAuth y sumarlo a `REDIRECTS_PRUEBA`).
