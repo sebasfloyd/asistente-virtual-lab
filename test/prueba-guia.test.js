@@ -55,7 +55,7 @@ test('guía: por el código de la IA también, y fuera de horario sale en el pr�
   assert.ok(b)
 })
 
-test('guía: sin el PDF no se manda ni se rompe; cuentas activadas antes no la reciben', async () => {
+test('guía: sin el PDF no se manda ni se rompe; cuentas activas de antes la reciben una vez', async () => {
   const h = armar({ conPdf: false })
   const r = h.motor.alta({ nombre: 'Lucas', asistente: 'Max', whatsapp: LUCAS })
   assert.equal((await h.linea.entrar(LUCAS, `hola ${r.codigo}`)).tipo, 'alta')
@@ -65,13 +65,17 @@ test('guía: sin el PDF no se manda ni se rompe; cuentas activadas antes no la r
   fs.writeFileSync(h.guiaPdf, '%PDF-1.4')
   await h.motor.tareasPeriodicas()
   assert.equal(h.linea.documentos.length, 1)
-  // una cuenta activa de antes de esta versión (sin la marca guiaPendiente) no recibe nada
-  const v = armar({ conPdf: false })
+  // una cuenta activa de antes de la guía (sin marcas) la recibe una vez en el primer ciclo, en horario
+  const v = armar({ conPdf: false, desde: '2026-12-08T22:00:00-03:00' })
   const r2 = v.motor.alta({ nombre: 'Ana', asistente: 'Max', whatsapp: ANA })
   await v.linea.entrar(ANA, `hola ${r2.codigo}`)
   delete v.almacen.datos.cuentas[r2.cuenta].guiaPendiente
   fs.writeFileSync(v.guiaPdf, '%PDF-1.4')
   await v.motor.tareasPeriodicas()
-  assert.equal(await v.motor.mandarGuia(r2.cuenta), false)
-  assert.equal(v.linea.documentos.length, 0)
+  assert.equal(v.linea.documentos.length, 0, 'fuera de horario no sale')
+  v.avanzar(12 * HORA) // al otro día a las 10
+  await v.motor.tareasPeriodicas()
+  assert.deepEqual(v.linea.documentos.map((x) => x.numero), [ANA])
+  await v.motor.tareasPeriodicas()
+  assert.equal(v.linea.documentos.length, 1, 'una sola vez')
 })

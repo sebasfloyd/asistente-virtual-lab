@@ -158,8 +158,8 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     Object.assign(cu, { estado: 'activa', codigoAlta: null, verificadaEn: t, venceEn: t + c.diasPrueba * DIA, guiaPendiente: true })
   }
 
-  // Guía en PDF al dueño, como documento adjunto. Una sola vez por cuenta (guiaEnviadaEn), solo cuentas activadas con
-  // esta versión (guiaPendiente) y en horario de la línea; si no se puede ahora, la reintenta el cron.
+  // Guía en PDF al dueño, como documento adjunto. Una sola vez por cuenta (guiaEnviadaEn), cuando está marcada
+  // (guiaPendiente: al activarse, o en el primer ciclo para las activas de antes) y en horario; si no, la reintenta el cron.
   async function mandarGuia(cu, t = ahora()) {
     if (!cu?.guiaPendiente || cu.guiaEnviadaEn || !activa(cu, t)) return false
     if (!enHorario(t) || !linea.enviarDocumento || !lineaLista()) return false
@@ -172,6 +172,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     }
     cu.guiaEnviadaEn = t
     delete cu.guiaPendiente
+    delete cu.guiaDesde
     guardar()
     log('guia_enviada', { cuenta: cu.id })
     return true
@@ -515,10 +516,16 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
       if (!enCola(cu) || !pendienteViva(cu, t) || !lineaLista()) continue
       if (await invitar(cu)) hechos.push({ tipo: 'invitacion', cuenta: cu.id })
     }
+    // Una sola vez: las cuentas activas de antes de la guía (sin la marca de enviada) también la reciben.
+    if (!d().guiaRetro) {
+      for (const cu of cuentas()) if (activa(cu, t) && !cu.guiaEnviadaEn && !cu.guiaPendiente) Object.assign(cu, { guiaPendiente: true, guiaDesde: t })
+      d().guiaRetro = t
+      guardar()
+    }
     for (const cu of cuentas()) {
       if (!activa(cu, t)) continue
       if (cu.guiaPendiente && !cu.guiaEnviadaEn) {
-        if (t - cu.verificadaEn > c.guiaHoras * 60 * MIN) { delete cu.guiaPendiente; guardar(); log('guia_vencida', { cuenta: cu.id }) }
+        if (t - (cu.guiaDesde || cu.verificadaEn) > c.guiaHoras * 60 * MIN) { delete cu.guiaPendiente; guardar(); log('guia_vencida', { cuenta: cu.id }) }
         else await mandarGuia(cu, t) // queda en el log (guia_enviada); no entra en hechos para no mezclarla con los textos
       }
       cu.toques ||= {}
