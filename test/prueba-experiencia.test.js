@@ -17,9 +17,10 @@ function armar({ config = {}, desde = '2026-12-07T12:00:00-03:00' } = {}) {
   let t = Date.parse(desde)
   const reloj = { ahora: () => t, avanzar: (ms) => { t += ms }, fijar: (iso) => { t = Date.parse(iso) } }
   const linea = crearLineaSimulada()
-  const motor = crearMotor({ almacen: crearAlmacen(), linea, config: { pausaMs: [0, 0], urlBase: 'https://prueba.ejemplo.com', ...config }, ahora: reloj.ahora, dormir: async () => {} })
+  const almacen = crearAlmacen()
+  const motor = crearMotor({ almacen, linea, config: { pausaMs: [0, 0], urlBase: 'https://prueba.ejemplo.com', ...config }, ahora: reloj.ahora, dormir: async () => {} })
   linea.alRecibir((m) => motor.recibir(m))
-  return { motor, linea, reloj }
+  return { motor, linea, reloj, almacen }
 }
 async function activar(h, nombre, asistente, numero, extra = {}) {
   const r = h.motor.alta({ nombre, asistente, whatsapp: numero, ...extra })
@@ -99,10 +100,18 @@ test('memoria del negocio: en el alta, ver, actualizar charlando y usarla al pre
   assert.match(r.texto, /^Guardado/)
   assert.match(r.texto, /Qué hace: Clases de guitarra/, 'lo que no se toca queda igual')
   assert.match(r.texto, /pack de 4 \$50\.000/)
-  h.motor.negocio(a, { como_hablo: '' })
+  r = h.motor.negocio(a, { como_hablo: '' })
+  assert.match(r.texto, /Cómo habla \(antes\): Informal, de vos/, 'avisa qué reemplazó')
   assert.match(h.motor.negocio(a).texto, /Cómo habla: \(sin cargar\)/)
+  assert.doesNotMatch(h.motor.negocio(a).texto, /antes/, 'ver no muestra reemplazos')
+  r = h.motor.negocio(a, { precios: 'Clase suelta $18.000, pack de 4 $60.000' })
+  assert.match(r.texto, /Precios y servicios \(antes\): Clase suelta \$15\.000/)
+  const cuA = h.almacen.datos.cuentas[a]
+  assert.deepEqual(cuA.negocioHistorial.map((x) => x.campo), ['como_hablo', 'precios'], 'lo viejo queda en el historial')
+  assert.ok(cuA.negocioDesde.precios, 'el precio nuevo tiene fecha de vigencia')
   const p = h.motor.preparar(a, { para: 'yo', texto: 'hola' })
-  assert.match(p.texto, /Negocio de la persona.*Clases de guitarra.*pack de 4/)
+  assert.match(p.texto, /Negocio de la persona.*Clases de guitarra.*pack de 4 \$60\.000/)
+  assert.doesNotMatch(p.texto, /15\.000/, 'al escribir solo usa lo vigente')
   assert.match(h.motor.preparar(b, { para: 'yo', texto: 'hola' }).texto, /Todavía no sé nada del negocio.*mi_negocio/)
   assert.doesNotMatch(h.motor.negocio(b).texto, /guitarra/, 'cada cuenta tiene su memoria')
   assert.equal(h.motor.negocio(a, { que_hace: 'x'.repeat(900) }).texto.includes('x'.repeat(601)), false, 'tope 600')

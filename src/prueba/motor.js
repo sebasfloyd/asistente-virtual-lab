@@ -684,14 +684,27 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
   function negocio(cuentaId, datos = {}) {
     const cu = cuentaDe(cuentaId)
     const cambia = Object.keys(CAMPOS_NEGOCIO).some((k) => typeof datos[k] === 'string')
+    const reemplazos = []
     if (cambia) {
-      cu.negocio = limpiarNegocio(datos, cu.negocio)
-      if (enMisiones(cu)) (cu.misiones ||= {}).negocioEn ??= ahora()
+      const previo = cu.negocio || {}
+      cu.negocio = limpiarNegocio(datos, previo)
+      // Lo que se reemplaza no se pierde: queda en el historial con la fecha hasta la que valió (últimos 20).
+      const t = ahora()
+      for (const k of Object.keys(CAMPOS_NEGOCIO)) {
+        if (previo[k] && previo[k] !== cu.negocio[k]) {
+          (cu.negocioHistorial ||= []).push({ campo: k, valor: previo[k], hasta: t })
+          reemplazos.push(`${CAMPOS_NEGOCIO[k]} (antes): ${previo[k]}`)
+        }
+        if (cu.negocio[k] && previo[k] !== cu.negocio[k]) (cu.negocioDesde ||= {})[k] = t
+      }
+      if (cu.negocioHistorial?.length > 20) cu.negocioHistorial = cu.negocioHistorial.slice(-20)
+      if (enMisiones(cu)) (cu.misiones ||= {}).negocioEn ??= t
       guardar()
     }
     const n = cu.negocio || {}
     const lineas = Object.entries(CAMPOS_NEGOCIO).map(([k, et]) => `${et}: ${n[k] || '(sin cargar)'}`)
-    return { texto: [cambia ? 'Guardado. Así quedó tu negocio:' : 'Tu negocio:', ...lineas, 'Lo uso para escribir tus mensajes con tu voz.'].join('\n') }
+    const antes = reemplazos.length ? ['Reemplacé lo anterior (lo guardo por si lo necesitás):', ...reemplazos] : []
+    return { texto: [cambia ? 'Guardado. Así quedó tu negocio:' : 'Tu negocio:', ...lineas, ...antes, 'Lo uso para escribir tus mensajes con tu voz.'].join('\n') }
   }
 
   // ---------- conexión de la IA y página guiada ----------
