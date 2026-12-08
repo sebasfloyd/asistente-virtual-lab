@@ -8,7 +8,7 @@ cambiar el modo y mandar un WhatsApp nuevo con confirmación.
 ## 1. Instalar (una vez)
 
 ```bash
-npm install --no-save @modelcontextprotocol/sdk@^1.32 express@^5 zod@^4 qrcode@^1.5 @whiskeysockets/baileys@6.7.24 qrcode-terminal pino@9
+npm install --no-save @modelcontextprotocol/sdk@^1.32 express@^5 zod@^4 qrcode@^1.5 @whiskeysockets/baileys@7.0.0-rc.9 qrcode-terminal pino@9
 ```
 
 ## 2. `.env`

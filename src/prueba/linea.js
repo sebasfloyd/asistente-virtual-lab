@@ -45,7 +45,7 @@ export async function crearLineaBaileys({ dirSesion, envioReal = false, rutaSeco
     log(`prueba: WhatsApp no arrancó (${error.message})`)
   }
   if (!wa) {
-    log('prueba: sin Baileys, la línea queda desconectada. Instalá: npm install --no-save @whiskeysockets/baileys@6.7.24 qrcode-terminal pino@9')
+    log('prueba: sin Baileys, la línea queda desconectada. Instalá: npm install --no-save @whiskeysockets/baileys@7.0.0-rc.9 qrcode-terminal pino@9')
     return {
       nombre: 'sin-linea',
       numero: () => '',
