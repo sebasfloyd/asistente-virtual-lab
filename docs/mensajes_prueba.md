@@ -36,7 +36,7 @@ Todos van solo al WhatsApp de la propia persona. Los toques de días salen una v
 1. Tu semana con <Max>: mandó <N> mensajes, te contestaron <N> veces y sumaste <N> contactos.
 2. Para quedártelo: conectá tu línea de WhatsApp y sigue igual por USD 39/mes. Tus contactos y mensajes pasan con vos.
 
-## Nuevos (8/12/2026, falta el OK de Seba)
+## Nuevos (aprobados por Seba el 8/12/2026)
 
 **Código para conectar la IA** (pantalla de conexión de ChatGPT, Claude o Grok; también activa un alta pendiente)
 1. Tu código para conectar a <Max>: <123456>. Vence en 10 minutos. Si no lo pediste, ignoralo.
