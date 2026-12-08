@@ -89,8 +89,23 @@ export function partirTexto(texto, { maxChars, maxPartes }) {
   return renglones
 }
 
-export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now(), dormir, log = () => {} }) {
+export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now(), dormir, log: logBase = () => {} }) {
   const c = { ...CONFIG_PRUEBA, ...config }
+  // Avisos al admin por WhatsApp de los hitos de cada prueba (no cuentan para topes de usuarios).
+  const HITOS = {
+    alta_verificada: (cu) => `Prueba · ${cu.nombre} activó su prueba${cu.origen === 'web' ? ' (vino de la web)' : ''}.`,
+    ia_conectada: (cu) => `Prueba · ${cu.nombre} conectó ${cu.ia || 'su IA'}.`,
+    primer_envio_tercero: (cu, x) => `Prueba · ${cu.nombre} mandó su primer mensaje a ${x.contacto || 'un contacto'}.`,
+    primera_respuesta: (cu, x) => `Prueba · ${cu.nombre} recibió su primera respuesta (de ${x.contacto || 'un contacto'}).`,
+  }
+  const log = (evento, datos = {}) => {
+    logBase(evento, datos)
+    const f = HITOS[evento]
+    const cu = datos.cuenta && almacen.datos?.cuentas?.[datos.cuenta]
+    const admin = digitos(c.adminWhatsapp)
+    if (!f || !cu || !admin || admin === cu.whatsapp) return
+    Promise.resolve().then(() => linea.enviar(admin, f(cu, datos))).catch((e) => logBase('hito_error', { cuenta: cu.id, error: e.message }))
+  }
   const d = () => almacen.datos
   const guardar = () => almacen.guardar()
   const esperar = dormir || ((ms) => new Promise((r) => setTimeout(r, ms)))
@@ -286,6 +301,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
       registrarMensaje(deContacto, { dir: 'in', numero, quien: contacto.nombre, texto: cuerpo })
       const primera = !deContacto.primeraRespuestaEn
       deContacto.primeraRespuestaEn ??= t
+      if (primera) log('primera_respuesta', { cuenta: deContacto.id, contacto: contacto.nombre })
       let avisado = false
       if (activa(deContacto, t) && usoHoy(deContacto.avisos, t) < c.avisosDia) {
         sumarUso(deContacto.avisos, 1, t)
@@ -482,6 +498,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
         await linea.enviar(b.numero, b.partes[i])
         registro.enviadas += 1
         cu.primerEnvioEn ??= t
+        if (b.tercero && !cu.primerEnvioTerceroEn) { cu.primerEnvioTerceroEn = t; log('primer_envio_tercero', { cuenta: cu.id, contacto: b.nombre }) }
         registrarMensaje(cu, { dir: 'out', numero: b.numero, quien: b.tercero ? b.nombre : 'vos', texto: b.partes[i] })
       } catch (e) {
         error = e
