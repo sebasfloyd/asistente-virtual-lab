@@ -5,7 +5,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { ErrorPrueba, normalizarTelefono, numeroEntrante, digitos } from './telefono.js'
-import { INVITACION, BIENVENIDA, AYUDA_CONEXION, TOQUES, DIAS_TOQUE, CODIGO_INGRESO, GUIA } from './textos.js'
+import { INVITACION, BIENVENIDA, AYUDA_CONEXION, TOQUES, DIAS_TOQUE, CODIGO_INGRESO, GUIA, RUBROS, RUBRO_GENERICO, MISION_1, MISION_2_SALIO, MISION_2_CIERRE, MISION_3 } from './textos.js'
 
 export { ErrorPrueba }
 
@@ -42,6 +42,19 @@ export const CONFIG_PRUEBA = {
   guiaPdf: fileURLToPath(new URL('./publico/guia-asistente.pdf', import.meta.url)),
   guiaNombre: 'Guía de tu asistente.pdf',
   guiaHoras: 24, // si no pudo salir (fuera de horario, sin archivo o error), se reintenta en el cron hasta 24 h después del alta
+  // Tres misiones de los primeros 10 minutos (docs/mensajes_prueba.md, "Nuevos (falta el OK de Seba)"). Apagadas hasta
+  // que Seba apruebe los textos (PRUEBA_MISIONES=true). Prendidas, la misión 1 reemplaza a la ayuda de los 3 minutos.
+  misiones: false,
+  sistemaEspacioMin: 2, // entre dos mensajes del sistema que salen solos (cron); los avisos de respuestas no esperan
+  mision2EsperaMin: 30, // si el "Listo, salió" no pudo salir al toque, el cron lo intenta hasta 30 min después del envío
+  mision3TrasRespuestaMin: 10, // la misión 3 espera 10 min después de la primera respuesta (para que mire qué le dijeron)
+  mision3SinRespuestaHoras: 24, // sin respuesta, la misión 3 sale a las 24 h del primer envío
+}
+
+// Rubro del negocio por palabras en "qué hace" (campo negocio del formulario). Sin coincidencia: genérico.
+export function detectarRubro(queHace) {
+  const n = String(queHace || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  return (n && RUBROS.find((r) => r.palabras.test(n))) || RUBRO_GENERICO
 }
 
 export const CAMPOS_NEGOCIO = { que_hace: 'Qué hace', precios: 'Precios y servicios', como_hablo: 'Cómo habla' }
@@ -119,6 +132,10 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     for (const dia of Object.keys(mapa)) if (dia < diaAR(t - 7 * DIA)) delete mapa[dia]
   }
 
+  // Misiones: solo para cuentas verificadas desde que se prendió la bandera (las de antes no reciben nada nuevo).
+  if (c.misiones && !d().misionesDesde) { d().misionesDesde = ahora(); guardar() }
+  const enMisiones = (cu) => Boolean(c.misiones && cu.estado === 'activa' && cu.verificadaEn >= (d().misionesDesde ?? Infinity))
+
   // Quién tiene asignado un número como contacto (solo pruebas activas: al vencer, el contacto queda libre).
   const duenioDeContacto = (numero, t = ahora()) => cuentas().find((cu) => activa(cu, t) && cu.contactos.some((x) => x.numero === numero))
   const cuentaDeUsuario = (numero, t = ahora()) => cuentas().find((cu) => cu.whatsapp === numero && (activa(cu, t) || pendienteViva(cu, t)))
@@ -171,6 +188,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
       return false
     }
     cu.guiaEnviadaEn = t
+    cu.ultimoSistemaEn = t
     delete cu.guiaPendiente
     delete cu.guiaDesde
     guardar()
@@ -213,6 +231,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
   async function mandarSistema(cu, texto) {
     try {
       for (const parte of [].concat(texto)) await linea.enviar(cu.whatsapp, parte)
+      cu.ultimoSistemaEn = ahora()
       return true
     } catch (error) {
       log('error_envio_sistema', { cuenta: cu.id, error: error.message })
@@ -265,13 +284,19 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     if (deContacto) {
       const contacto = deContacto.contactos.find((x) => x.numero === numero)
       registrarMensaje(deContacto, { dir: 'in', numero, quien: contacto.nombre, texto: cuerpo })
+      const primera = !deContacto.primeraRespuestaEn
       deContacto.primeraRespuestaEn ??= t
       let avisado = false
       if (activa(deContacto, t) && usoHoy(deContacto.avisos, t) < c.avisosDia) {
         sumarUso(deContacto.avisos, 1, t)
         guardar()
         const extracto = cuerpo.length > 240 ? `${cuerpo.slice(0, 239)}…` : cuerpo
-        avisado = await mandarSistema(deContacto, `${contacto.nombre} te contestó: ${extracto}`)
+        const aviso = [`${contacto.nombre} te contestó: ${extracto}`]
+        // Misión 2: la primera respuesta es el momento mágico; el aviso cierra diciendo qué pedirle a la IA (una vez).
+        const cierre = enMisiones(deContacto) && primera && !deContacto.misiones?.m2
+        if (cierre) aviso.push(MISION_2_CIERRE(deContacto, { contacto: contacto.nombre }))
+        avisado = await mandarSistema(deContacto, aviso)
+        if (avisado && cierre) { (deContacto.misiones ||= {}).m2 = t; log('mision', { cuenta: deContacto.id, mision: 'm2_aviso' }) }
       }
       guardar()
       return { tipo: 'contacto', cuenta: deContacto.id, avisado }
@@ -324,7 +349,12 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     lineas.push(`Línea de prueba hoy: ${usoHoy(d().linea.uso, t)} de ${c.topeLineaDia} mensajes en total.`)
     const sinLeer = cu.mensajes.filter((m) => m.dir === 'in' && m.quien !== 'vos' && m.n > (cu.leidoSeq || 0)).length
     lineas.push(`Respuestas sin ver: ${sinLeer}.`)
-    return { texto: lineas.join('\n') }
+    const mision = misionActual(cu)
+    if (mision) {
+      lineas.push(`Misión ${mision.numero} de 3: ${mision.objetivo}.`)
+      lineas.push(`Si la persona pregunta qué hacer, proponele este pedido tal cual: "${mision.frase}".${mision.nota ? ` ${mision.nota}` : ''}`)
+    }
+    return { texto: lineas.join('\n'), mision }
   }
 
   function sumarContacto(cuentaId, { nombre, numero: crudo }) {
@@ -462,6 +492,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     if (sinSalir) { sumarUso(cu.uso, -sinSalir, t); sumarUso(d().linea.uso, -sinSalir, t) }
     guardar()
     log('envio', { cuenta: cu.id, partes: b.partes.length, enviadas: registro.enviadas, tercero: b.tercero })
+    if (b.tercero && registro.enviadas && c.misiones) await primerEnvio(cu, b.nombre, t)
     if (error) {
       throw new ErrorPrueba(`Salieron ${registro.enviadas} de ${b.partes.length} mensajes a ${b.nombre}; el resto falló (${error.message}). Revisá con ver_respuestas antes de reintentar.`)
     }
@@ -486,6 +517,78 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     guardar()
     if (!ultimos.length) return { texto: `${titulo}: no hay mensajes todavía.` }
     return { texto: [`${titulo} (hora AR):`, ...ultimos.map((m) => `${fechaAR(m.ts)} ${m.dir === 'in' ? `← ${m.quien}` : `→ ${m.quien === 'vos' ? 'a vos' : m.quien}`}: ${m.texto}`)].join('\n') }
+  }
+
+  // ---------- misiones de los primeros 10 minutos ----------
+  // 1) primer encargo según el rubro (a los 3 min del link, en lugar de la ayuda); 2) "Listo, salió" al primer envío a
+  // un contacto y, en la primera respuesta, el aviso cierra con qué pedirle a la IA; 3) guardar algo en "mi negocio".
+  // Cada una una sola vez (marcas en cu.misiones), en horario, con 2 min de aire entre mensajes del sistema.
+  const rubroDe = (cu) => detectarRubro(cu.negocio?.que_hace)
+  const espacioLibre = (cu, t) => t - (cu.ultimoSistemaEn || 0) >= c.sistemaEspacioMin * MIN
+  const puedeSistema = (cu, t) => enHorario(t) && espacioLibre(cu, t) && usoHoy(d().linea.uso, t) < c.topeLineaDia
+  const mision3Hecha = (cu) => Boolean(cu.misiones?.m3 || cu.misiones?.negocioEn || (cu.negocio?.precios && cu.negocio?.como_hablo))
+
+  async function primerEnvio(cu, contacto, t) {
+    if (!enMisiones(cu)) return
+    const m = (cu.misiones ||= {})
+    if (m.envioEn) return
+    Object.assign(m, { envioEn: t, contacto })
+    if (!m.m1) Object.assign(m, { m1: t, m1Salteada: true }) // ya hizo lo que pedía la misión 1
+    guardar()
+    if (puedeSistema(cu, t)) await mandarMision2(cu, t)
+    else { m.m2Pendiente = true; guardar() }
+  }
+
+  async function mandarMision2(cu, t) {
+    const m = cu.misiones
+    m.m2Salio = t
+    delete m.m2Pendiente
+    guardar()
+    await mandarSistema(cu, MISION_2_SALIO(cu, { contacto: m.contacto }))
+    log('mision', { cuenta: cu.id, mision: 'm2_salio' })
+  }
+
+  async function correrMisiones(cu, t, hechos) {
+    const m = (cu.misiones ||= {})
+    if (!m.m1) {
+      const base = cu.linkEnviadoEn || cu.conectoEn || cu.verificadaEn
+      if (t - base < c.ayudaConexionMin * MIN || !puedeSistema(cu, t)) return
+      const r = rubroDe(cu)
+      Object.assign(m, { m1: t, rubro: r.id })
+      guardar()
+      await mandarSistema(cu, MISION_1(cu, { frase: r.frase, link: linkConexion(cu), conectado: Boolean(cu.conectoEn) }))
+      hechos.push({ tipo: 'mision1', cuenta: cu.id })
+      return
+    }
+    if (m.m2Pendiente) {
+      if (cu.primeraRespuestaEn || t - m.envioEn > c.mision2EsperaMin * MIN) { delete m.m2Pendiente; guardar() }
+      else if (puedeSistema(cu, t)) { await mandarMision2(cu, t); hechos.push({ tipo: 'mision2', cuenta: cu.id }) }
+      return
+    }
+    if (!m.envioEn || m.m3) return
+    const lista = cu.primeraRespuestaEn
+      ? t - cu.primeraRespuestaEn >= c.mision3TrasRespuestaMin * MIN
+      : t - m.envioEn >= c.mision3SinRespuestaHoras * 60 * MIN
+    if (!lista) return
+    if (mision3Hecha(cu)) { Object.assign(m, { m3: t, m3Salteada: true }); guardar(); return }
+    if (!puedeSistema(cu, t)) return
+    m.m3 = t
+    guardar()
+    await mandarSistema(cu, MISION_3(cu, { ejemplo: rubroDe(cu).ejemplo, hubo_respuesta: Boolean(cu.primeraRespuestaEn) }))
+    hechos.push({ tipo: 'mision3', cuenta: cu.id })
+  }
+
+  // Misión en curso, para que la IA sepa qué proponer si la persona pregunta "¿qué hago?".
+  function misionActual(cu) {
+    if (!enMisiones(cu) || vencida(cu)) return null
+    const m = cu.misiones || {}
+    const r = rubroDe(cu)
+    if (!m.envioEn) return { numero: 1, objetivo: 'mandarle el primer WhatsApp a un contacto real', frase: r.frase, nota: 'Sugerile elegir a alguien que conteste enseguida.' }
+    if (!cu.primeraRespuestaEn) return { numero: 2, objetivo: `esperar la respuesta de ${m.contacto}; cuando llegue, le aviso a la persona por WhatsApp`, frase: `¿Ya me respondió ${m.contacto}?` }
+    const sinLeer = cu.mensajes.some((x) => x.dir === 'in' && x.quien !== 'vos' && x.n > (cu.leidoSeq || 0))
+    if (sinLeer && !mision3Hecha(cu)) return { numero: 2, objetivo: `${m.contacto} ya contestó: ver qué dijo y actuar sobre eso`, frase: `¿Qué me respondió ${m.contacto}?` }
+    if (!mision3Hecha(cu)) return { numero: 3, objetivo: 'guardar algo del negocio en mi_negocio para que escriba con su voz', frase: r.ejemplo }
+    return null
   }
 
   // ---------- tareas periódicas (cron) ----------
@@ -529,7 +632,8 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
         else await mandarGuia(cu, t) // queda en el log (guia_enviada); no entra en hechos para no mezclarla con los textos
       }
       cu.toques ||= {}
-      if (cu.linkEnviadoEn && !cu.conectoEn && !cu.ayudaEnviadaEn && t - cu.linkEnviadoEn >= c.ayudaConexionMin * MIN) {
+      if (enMisiones(cu)) await correrMisiones(cu, t, hechos)
+      else if (cu.linkEnviadoEn && !cu.conectoEn && !cu.ayudaEnviadaEn && t - cu.linkEnviadoEn >= c.ayudaConexionMin * MIN && espacioLibre(cu, t)) {
         if (!c.textos_aprobados) bloqueado('ayuda_conexion', cu)
         else {
           cu.ayudaEnviadaEn = t
@@ -542,6 +646,9 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
         const desde = cu.verificadaEn + dia * DIA
         if (cu.toques[toque] || t < desde || t >= desde + DIA || !enHorario(t)) continue
         if (!c.textos_aprobados) { bloqueado(toque, cu); continue }
+        // El día 1 pide escribirle a alguien real: si ya lo hizo (misión 1 cumplida), no se manda.
+        if (toque === 'dia1' && enMisiones(cu) && cu.misiones?.envioEn) { cu.toques.dia1 = t; guardar(); log('toque_salteado', { cuenta: cu.id, toque }); continue }
+        if (!espacioLibre(cu, t)) continue
         cu.toques[toque] = t
         guardar()
         await mandarSistema(cu, TOQUES[toque](cu, { ...numeros(cu), diasRestantes: diasRestantes(cu, t), precio: c.precioMensual }))
@@ -562,6 +669,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     const cambia = Object.keys(CAMPOS_NEGOCIO).some((k) => typeof datos[k] === 'string')
     if (cambia) {
       cu.negocio = limpiarNegocio(datos, cu.negocio)
+      if (enMisiones(cu)) (cu.misiones ||= {}).negocioEn ??= ahora()
       guardar()
     }
     const n = cu.negocio || {}
@@ -700,6 +808,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     tareasPeriodicas,
     negocio,
     resumenNegocio: (cuentaId) => resumenNegocio(cuentaDe(cuentaId)),
+    misionActual: (cuentaId) => misionActual(cuentaDe(cuentaId)),
     registrarActividad,
     vistaConexion,
     metricas,

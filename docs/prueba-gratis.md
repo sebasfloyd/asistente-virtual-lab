@@ -14,6 +14,7 @@ npm run prueba:metricas                               # embudo de la tanda: alta
 ```
 
 Textos automáticos: ver `docs/mensajes_prueba.md` (aprobados el 7/12; `PRUEBA_TEXTOS_APROBADOS=false` apaga ayuda y toques).
+Misiones de los primeros 10 minutos (falta el OK de Seba): `PRUEBA_MISIONES=true` las prende; ver `docs/mensajes_prueba.md`.
 Bandeja: `PRUEBA_ADMIN_WHATSAPP=549...` recibe lo que las personas le escriben a la línea.
 
 Lo que "sale" por WhatsApp se ve en la terminal del servidor. Para conectarlo a ChatGPT de verdad: un túnel
@@ -21,7 +22,7 @@ Lo que "sale" por WhatsApp se ve en la terminal del servidor. Para conectarlo a 
 Tests: `npm test` (dependencias: ver `docs/chatgpt.md`, mismo `npm install --no-save`).
 
 Variables: `PRUEBA_LINEA` (`simulada` | `baileys`), `PRUEBA_ENVIO_REAL` (`true` para que salga de verdad con Baileys),
-`PRUEBA_TEXTOS_APROBADOS` (`true`), `PRUEBA_ADMIN_WHATSAPP` (vacío), `PRUEBA_PUERTO` (8820), `PRUEBA_URL_PUBLICA`, `PRUEBA_DIR` (`data/prueba`), `PRUEBA_TOPE_LINEA` (150), `PRUEBA_TOPE_USUARIO` (20).
+`PRUEBA_TEXTOS_APROBADOS` (`true`), `PRUEBA_MISIONES` (`false`), `PRUEBA_ADMIN_WHATSAPP` (vacío), `PRUEBA_PUERTO` (8820), `PRUEBA_URL_PUBLICA`, `PRUEBA_DIR` (`data/prueba`), `PRUEBA_TOPE_LINEA` (150), `PRUEBA_TOPE_USUARIO` (20).
 
 ## Servidor (Hetzner, desplegado el 7/12)
 
@@ -60,6 +61,7 @@ Variables: `PRUEBA_LINEA` (`simulada` | `baileys`), `PRUEBA_ENVIO_REAL` (`true` 
 - **Pedidos sugeridos**: no hay recordatorios en el motor, así que el tercero es "Guardá en mi negocio que…" (llena la memoria). El segundo nombra al primer contacto si ya hay uno; si no, pide sumarlo.
 - **Memoria del negocio**: 3 campos (qué hace, precios, cómo habla; 600 caracteres c/u). Entra en la descripción de `preparar_mensaje` de esa cuenta (el servidor MCP se arma por pedido) y en la vista previa del borrador.
 - **Textos automáticos** (aprobados por Seba el 7/12): bienvenida siempre; ayuda a los 3 min y toques de días 1, 2, 5 y 6 salen salvo con `textos_aprobados=false` (el cron corre cada 30 s y registra el bloqueo una vez). Un toque cuyo día ya pasó no se manda tarde.
+- **Misiones de los primeros 10 minutos** (apagadas: `PRUEBA_MISIONES=true`, falta el OK de Seba): 1) primer encargo según el rubro de "negocio", en lugar de la ayuda de los 3 min; 2) "Listo, salió" al primer envío a un contacto y, en la primera respuesta, el aviso cierra con "preguntale a tu IA qué te respondió"; 3) invitación a guardar algo en "mi negocio" (10 min después de la respuesta o 24 h después del envío). Una vez cada una (`cuenta.misiones`), en horario, con 2 min de aire entre mensajes del sistema. `estado` devuelve la misión actual y la frase sugerida. Solo para cuentas verificadas después de prender la bandera.
 - **Bandeja mínima**: lo que la persona le escribe a la línea se guarda y se reenvía al WhatsApp de `PRUEBA_ADMIN_WHATSAPP` por la misma línea ("Prueba · Nombre (número): texto", máx. 300 caracteres, 50 por día). No cuenta en los topes de envío de la persona ni de la línea. Las respuestas de contactos no van a la bandeja.
 
 ## Qué falta para producción

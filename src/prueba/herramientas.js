@@ -8,6 +8,7 @@ export const INSTRUCCIONES = 'Sos el panel del asistente de WhatsApp de esta per
   + 'No saludes ni presentes al asistente en el texto: el sistema agrega solo "Hola, soy <asistente>, el asistente de <nombre>." a los mensajes a contactos. '
   + 'Escribí en el tono de la persona, corto, un WhatsApp por renglón. Para ver qué contestaron, ver_respuestas. '
   + 'mi_negocio guarda qué hace la persona, sus precios y cómo habla: si te lo cuenta ("guardá que mis precios son..."), guardalo y usalo al escribir.'
+  + ' Si la persona no sabe qué pedir ("¿qué hago?"), mirá en estado la misión actual y proponele la frase sugerida tal cual.'
 
 // cuenta: la del token de este pedido (el servidor MCP se arma por pedido), para personalizar descripciones.
 export function registrarHerramientasPrueba(servidor, { motor, z, auditar = () => {}, cuenta: cuentaPedido = null }) {
@@ -32,7 +33,7 @@ export function registrarHerramientasPrueba(servidor, { motor, z, auditar = () =
 
   servidor.registerTool('estado', {
     title: 'Estado de mi asistente',
-    description: 'Muestra el estado de la prueba gratis: nombre del asistente, días que quedan y cuándo vence, contactos sumados (máximo 3), cuántos WhatsApp mandó hoy (tope 20), el horario permitido y cuántas respuestas hay sin ver. Llamala primero.',
+    description: 'Muestra el estado de la prueba gratis: nombre del asistente, días que quedan y cuándo vence, contactos sumados (máximo 3), cuántos WhatsApp mandó hoy (tope 20), el horario permitido, cuántas respuestas hay sin ver y, en los primeros pasos, la misión actual con una frase lista para proponerle a la persona. Llamala primero, y también si la persona pregunta qué hacer.',
     inputSchema: {},
     annotations: lectura,
   }, envolver('estado', (cuenta) => motor.estado(cuenta)))

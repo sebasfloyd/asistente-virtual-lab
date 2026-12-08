@@ -46,6 +46,53 @@ Todos van solo al WhatsApp de la propia persona. Los toques de días salen una v
 `src/prueba/publico/guia-asistente.pdf` no sale)
 - Pie del documento: Te dejo la guía de <Max>: qué puede hacer por vos y cómo pedírselo.
 
+## Nuevos (falta el OK de Seba)
+
+Tres misiones para los primeros 10 minutos: llevan a la persona a que un contacto le conteste y el asistente le avise.
+Están apagadas hasta el OK: salen solo con `PRUEBA_MISIONES=true`. Prendidas, la **misión 1 reemplaza a la ayuda de
+los 3 minutos** (no suma un mensaje). Cada una sale una vez, entre 9 y 21 h AR, con al menos 2 min entre mensajes del
+sistema que salen solos. Solo para cuentas verificadas después de prender la bandera.
+
+**Primer encargo según el rubro** (se detecta por palabras en lo que puso en "negocio" del formulario; si no coincide, el genérico)
+
+| Rubro | Frase para copiar en la IA (misión 1) | Ejemplo para "mi negocio" (misión 3) |
+|---|---|---|
+| Masajes, estética, salud | Escribile a mi última clienta y ofrecele un turno esta semana | guardá en mi negocio que la sesión de una hora sale [tu precio] y que a mis clientas las trato de vos |
+| Consultoría, servicios profesionales | Escribile a un cliente contento con mi trabajo y pedile que me deje una reseña | guardá en mi negocio que la primera reunión es sin cargo y que hablo cercano pero profesional |
+| Comercio, tienda | Escribile a un cliente que me compró hace poco y preguntale si le llegó todo bien | guardá en mi negocio que hago envíos a todo el país y que el envío sale [tu precio] |
+| Gastronomía | Escribile a un cliente habitual y preguntale si quiere reservar para este finde | guardá en mi negocio que abrimos de martes a domingo y que las reservas son por WhatsApp |
+| Educación, cursos | Escribile a un alumno y preguntale qué día le queda bien la próxima clase | guardá en mi negocio que la clase suelta sale [tu precio] y que el pack de 4 tiene descuento |
+| Inmobiliaria | Escribile a alguien que me consultó por una propiedad y preguntale si quiere coordinar una visita esta semana | guardá en mi negocio que trabajo en [tu zona] y que las visitas se coordinan con un día de anticipación |
+| Genérico | Escribile a un amigo que conteste rápido y preguntale si está libre el viernes | guardá en mi negocio que hago [qué hacés], que mis precios son [tus precios] y que hablo de vos |
+
+**Misión 1: primer encargo** (a los 3 min de la bienvenida, en lugar de la ayuda; si entró por la IA, a los 3 min de
+conectarse. No sale si ya le escribió a un contacto)
+- Ya conectó su IA:
+  1. <Lucas>, tu primer encargo: copiale esto a <ChatGPT>: "<frase del rubro>". Elegí a alguien que conteste enseguida.
+- Todavía no la conectó (hace de ayuda):
+  1. <Lucas>, tu primer encargo: cuando me conectes, copiale esto a tu IA: "<frase del rubro>". Elegí a alguien que conteste enseguida.
+  2. Si te trabaste conectándome, abrí de nuevo este link: <link>
+
+**Misión 2: salió y contestaron**
+- Al salir el primer WhatsApp a un contacto (si hace menos de 2 min salió otro mensaje del sistema, espera; pasados 30 min sin salir, o si ya contestaron, no sale):
+  1. Listo, salió. Cuando <Martín> conteste, te aviso acá.
+- En la primera respuesta de un contacto, el aviso de siempre suma un cierre (los avisos de respuestas no esperan horario ni los 2 min):
+  1. <Martín> te contestó: <texto>
+  2. Preguntale a <ChatGPT> "¿qué me respondió <Martín>?" o pedile que le conteste.
+
+**Misión 3: guardar algo en "mi negocio"** (10 min después de la primera respuesta; si nadie contestó, a las 24 h del
+primer envío. No sale si ya guardó algo con "mi negocio" o tiene cargados precios y cómo habla)
+1. <Lucas>, un paso más: decile a <ChatGPT> "<ejemplo del rubro>". Así escribo con tu voz y sin inventar precios.
+   (Sin respuesta: "<Lucas>, mientras esperás la respuesta: decile a …")
+
+**Para la IA (herramienta estado, no va por WhatsApp)**: cuando hay misión en curso, estado suma dos renglones:
+- Misión <1> de 3: <objetivo>.
+- Si la persona pregunta qué hacer, proponele este pedido tal cual: "<frase>". (en la 1 agrega: Sugerile elegir a alguien que conteste enseguida.)
+- Frases por paso: 1 = frase del rubro; 2 esperando = "¿Ya me respondió <Martín>?"; 2 con respuesta sin ver = "¿Qué me respondió <Martín>?"; 3 = ejemplo del rubro.
+
+**Cruce con los toques**: si ya le escribió a un contacto, el toque del día 1 ("una idea para hoy…") no sale, porque
+pide lo mismo. Los demás toques siguen igual y respetan los 2 min de aire.
+
 Notas:
 - Bandeja: lo que la persona le escribe a la línea (respuesta al check-in, a la ayuda, etc.) se guarda en su cuenta y
   se reenvía por la misma línea al WhatsApp de `PRUEBA_ADMIN_WHATSAPP` como "Prueba · <Nombre> (<número>): <texto>"

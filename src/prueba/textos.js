@@ -49,3 +49,70 @@ export const TOQUES = {
 }
 
 export const DIAS_TOQUE = { dia1: 1, dia2: 2, dia5: 5, dia6: 6 }
+
+// ---------- Primeros 10 minutos: tres misiones (nuevo el 8/12, falta el OK de Seba) ----------
+// Salen solo con la bandera misiones (PRUEBA_MISIONES=true). Con la bandera apagada todo queda como antes.
+// Rubro: se detecta por palabras en negocio.que_hace (el campo "negocio" del formulario). El orden importa: gana el
+// primero que coincide ("venta de propiedades" es inmobiliaria, no comercio). Sin coincidencia, el genérico.
+// frase: el primer encargo, para copiar y pegar en la IA. ejemplo: lo que se le propone guardar en "mi negocio".
+export const RUBROS = [
+  {
+    id: 'inmobiliaria',
+    palabras: /\b(inmobiliari|propiedad|alquiler|alquila|departamento|bienes raices|corredor|tasacion|real estate|loteo)/,
+    frase: 'Escribile a alguien que me consultó por una propiedad y preguntale si quiere coordinar una visita esta semana',
+    ejemplo: 'guardá en mi negocio que trabajo en [tu zona] y que las visitas se coordinan con un día de anticipación',
+  },
+  {
+    id: 'gastronomia',
+    palabras: /\b(restaurant|restoran|resto\b|restobar|bar\b|cafe|cafeteria|comida|catering|pasteler|panader|cocina|cociner|delivery|vianda|torta|pizz|hamburgues|chef|gastronom|helader|cerveceria|parrilla|sushi)/,
+    frase: 'Escribile a un cliente habitual y preguntale si quiere reservar para este finde',
+    ejemplo: 'guardá en mi negocio que abrimos de martes a domingo y que las reservas son por WhatsApp',
+  },
+  {
+    id: 'salud',
+    palabras: /\b(masaj|estetica|spa\b|unas|manicur|peluquer|barber|belleza|cosmetolog|depilacion|kinesiolog|fisio|nutricion|psicolog|terap|odontolog|dentist|medic|salud|pilates|yoga|entrenador|gimnasio|maquillaj|pestanas|facial|reiki)/,
+    frase: 'Escribile a mi última clienta y ofrecele un turno esta semana',
+    ejemplo: 'guardá en mi negocio que la sesión de una hora sale [tu precio] y que a mis clientas las trato de vos',
+  },
+  {
+    id: 'educacion',
+    palabras: /\b(clase|curso|profe|docente|escuela|academia|taller|capacitacion|ensen|tutor|idioma|ingles|alumn|educacion|apoyo escolar)/,
+    frase: 'Escribile a un alumno y preguntale qué día le queda bien la próxima clase',
+    ejemplo: 'guardá en mi negocio que la clase suelta sale [tu precio] y que el pack de 4 tiene descuento',
+  },
+  {
+    id: 'consultoria',
+    palabras: /\b(consult|asesor|contador|contable|abogad|juridic|legal|agencia|marketing|disen|freelance|coach|arquitect|programador|desarrollador|software|servicios profesionales|mentor|profesional)/,
+    frase: 'Escribile a un cliente contento con mi trabajo y pedile que me deje una reseña',
+    ejemplo: 'guardá en mi negocio que la primera reunión es sin cargo y que hablo cercano pero profesional',
+  },
+  {
+    id: 'comercio',
+    palabras: /\b(tienda|vendo|venta|vendemos|comercio|local|ropa|indumentaria|producto|e-?commerce|mayorista|minorista|kiosco|almacen|ferreteria|libreria|joyeria|accesorio|shop|distribuidor|emprendimiento)/,
+    frase: 'Escribile a un cliente que me compró hace poco y preguntale si le llegó todo bien',
+    ejemplo: 'guardá en mi negocio que hago envíos a todo el país y que el envío sale [tu precio]',
+  },
+]
+export const RUBRO_GENERICO = {
+  id: 'generico',
+  frase: 'Escribile a un amigo que conteste rápido y preguntale si está libre el viernes',
+  ejemplo: 'guardá en mi negocio que hago [qué hacés], que mis precios son [tus precios] y que hablo de vos',
+}
+
+// Misión 1: el primer encargo. Reemplaza a la ayuda de los 3 minutos (por eso, si todavía no conectó, lleva el link).
+export const MISION_1 = (cu, { frase, link, conectado }) => conectado
+  ? [`${pila(cu.nombre)}, tu primer encargo: copiale esto a ${ia(cu)}: "${frase}". Elegí a alguien que conteste enseguida.`]
+  : [
+    `${pila(cu.nombre)}, tu primer encargo: cuando me conectes, copiale esto a tu IA: "${frase}". Elegí a alguien que conteste enseguida.`,
+    `Si te trabaste conectándome, abrí de nuevo este link: ${link}`,
+  ]
+
+// Misión 2, parte 1: apenas sale el primer WhatsApp a un contacto.
+export const MISION_2_SALIO = (cu, { contacto }) => [`Listo, salió. Cuando ${contacto} conteste, te aviso acá.`]
+// Misión 2, parte 2: cierre del aviso "<contacto> te contestó: …", solo en la primera respuesta.
+export const MISION_2_CIERRE = (cu, { contacto }) => `Preguntale a ${ia(cu)} "¿qué me respondió ${contacto}?" o pedile que le conteste.`
+
+// Misión 3: guardar algo en "mi negocio". Tras la primera respuesta o, si nadie contestó, a las 24 h del primer envío.
+export const MISION_3 = (cu, { ejemplo, hubo_respuesta }) => [
+  `${pila(cu.nombre)}, ${hubo_respuesta ? 'un paso más' : 'mientras esperás la respuesta'}: decile a ${ia(cu)} "${ejemplo}". Así escribo con tu voz y sin inventar precios.`,
+]
