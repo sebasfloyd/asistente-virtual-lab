@@ -1,12 +1,14 @@
 // Servidor HTTP de la prueba gratis: MCP (Streamable HTTP, sin sesiones) + OAuth 2.1 con registro dinámico y PKCE.
-// Cada persona entra con SU WhatsApp: le llega un código de 6 dígitos por la línea de prueba y el token queda atado a su cuenta.
+// Cada persona entra con SU WhatsApp: le llega UN código de 6 dígitos por la línea de prueba y el token queda atado a su cuenta.
+// Ese mismo código verifica un alta pendiente; un número sin alta la hace ahí mismo después del código.
 import crypto from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { crearProveedor, cabecerasPagina, paginaMensaje, ESTILO, esc } from '../mcp-oauth.js'
+import { crearProveedor, cabecerasPagina, esc } from '../mcp-oauth.js'
 import { anexarJsonl } from '../panel.js'
 import { registrarHerramientasPrueba, INSTRUCCIONES } from './herramientas.js'
-import { paginaConexion, CSP_CONEXION } from './pagina-conexion.js'
+import { paginaConexion, paginaNumero, paginaCodigo, paginaAlta, paginaAviso, CSP_CONEXION, CSP_INGRESO } from './pagina-conexion.js'
+import { ErrorPrueba, normalizarTelefono } from './telefono.js'
 
 const MIN = 60_000
 const hash = (t) => crypto.createHash('sha256').update(String(t)).digest('hex')
@@ -35,21 +37,32 @@ export async function iniciarServidorPrueba({ motor, linea = null, puerto, urlPu
     recurso,
     existeUsuario: (id) => motor.existeCuenta(id),
     paginaAutorizar: ({ id, cliente }) => paginaNumero({ id, cliente }),
+    cabecerasAutorizar: { 'Content-Security-Policy': CSP_INGRESO },
     scopePorDefecto: 'asistente',
     redirectsPermitidos,
     auditar: (r) => auditar({ herramienta: 'oauth', ...r }),
   })
 
-  // ---------- ingreso con código por WhatsApp ----------
-  const codigos = new Map() // pedido -> { cuenta, hash, exp, intentos }
-  const enviosCodigo = new Map() // cuenta -> [ts]
+  // ---------- ingreso con UN código por WhatsApp ----------
+  // El mismo código autoriza la IA y, si hace falta, verifica el alta (pendiente) o habilita el alta ahí mismo (número nuevo).
+  const codigos = new Map() // pedido -> { tipo, cuenta, numero, hash, exp, intentos }
+  const verificados = new Map() // pedido -> { numero, exp }: número nuevo que ya pasó el código y falta el alta
+  const enviosCodigo = new Map() // número -> [ts]
+  const enviosIp = new Map() // ip -> [ts]
+  let enviosNuevos = [] // códigos a números sin alta (toda la línea): protege a la línea de que la usen para escribirle a cualquiera
   const fallasIp = new Map() // ip -> [ts]
   setInterval(() => {
     const t = Date.now()
     for (const [k, v] of codigos) if (v.exp < t) codigos.delete(k)
-    for (const [k, v] of enviosCodigo) if (!v.some((x) => t - x < 60 * MIN)) enviosCodigo.delete(k)
+    for (const [k, v] of verificados) if (v.exp < t) verificados.delete(k)
+    for (const mapa of [enviosCodigo, enviosIp]) for (const [k, v] of mapa) if (!v.some((x) => t - x < 60 * MIN)) mapa.delete(k)
     for (const [k, v] of fallasIp) if (!v.some((x) => t - x < 15 * MIN)) fallasIp.delete(k)
+    enviosNuevos = enviosNuevos.filter((x) => t - x < 60 * MIN)
   }, 5 * MIN).unref()
+  const TOPE_NUEVOS_HORA = 30
+  const VENCIDO = 'Pasó mucho tiempo y el pedido de conexión venció.'
+  const VOLVER = 'Volvé a ChatGPT, Claude o Grok y tocá Conectar otra vez.'
+  const vencido = (res) => res.status(400).send(paginaAviso(VENCIDO, { titulo: 'Empecemos de nuevo', ayuda: VOLVER }))
 
   const app = express()
   app.set('trust proxy', 'loopback')
@@ -58,41 +71,58 @@ export async function iniciarServidorPrueba({ motor, linea = null, puerto, urlPu
   app.use(router.mcpAuthRouter({ provider: proveedor, issuerUrl: base, resourceServerUrl: recurso, scopesSupported: ['asistente', 'offline_access'], resourceName: 'Asistente de prueba' }))
   app.get('/.well-known/oauth-protected-resource', (_req, res) => res.json({ resource: recurso.href, authorization_servers: [base.href], scopes_supported: ['asistente', 'offline_access'], resource_name: 'Asistente de prueba' }))
 
+  const cabecerasIngreso = { ...cabecerasPagina(), 'Content-Security-Policy': CSP_INGRESO }
   const form = express.urlencoded({ extended: false, limit: '4kb' })
   app.post('/ingreso/codigo', form, async (req, res) => {
-    res.set(cabecerasPagina())
+    res.set(cabecerasIngreso)
     const { pedido: id, whatsapp } = req.body || {}
     const p = pedido(id)
-    if (!p) return res.status(400).send(paginaMensaje('El pedido de ingreso venció. Volvé a conectar desde tu ChatGPT, Claude o Grok.'))
+    if (!p) return vencido(res)
+    try { normalizarTelefono(whatsapp) } catch {
+      return res.status(400).send(paginaNumero({ id, cliente: p.nombre, whatsapp: String(whatsapp || '').slice(0, 40), error: 'Ese número no parece completo. Escribilo con la característica, por ejemplo 11 2345-6789.' }))
+    }
     const t = Date.now()
-    const cuenta = motor.cuentaParaIngreso(whatsapp)
-    if (cuenta) {
-      const previos = (enviosCodigo.get(cuenta.id) || []).filter((x) => t - x < 60 * MIN)
-      if (previos.length < 4) {
+    const ip = req.ip || 'sin-ip'
+    const op = motor.opcionIngreso(whatsapp)
+    const porIp = (enviosIp.get(ip) || []).filter((x) => t - x < 60 * MIN)
+    if (op && porIp.length < 10) {
+      const previos = (enviosCodigo.get(op.numero) || []).filter((x) => t - x < 60 * MIN)
+      const nuevoSinCupo = op.tipo === 'nueva' && enviosNuevos.filter((x) => t - x < 60 * MIN).length >= TOPE_NUEVOS_HORA
+      if (previos.length < 4 && !nuevoSinCupo) {
         const codigo = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')
-        codigos.set(String(id), { cuenta: cuenta.id, hash: hash(codigo), exp: t + 10 * MIN, intentos: 0 })
-        enviosCodigo.set(cuenta.id, [...previos, t])
-        await motor.mandarSistema(cuenta.id, `Tu código para conectar a ${cuenta.asistente}: ${codigo}. Vence en 10 minutos. Si no lo pediste, ignoralo.`)
-        auditar({ herramienta: 'oauth', evento: 'codigo_enviado', cuenta: cuenta.id })
+        codigos.set(String(id), { tipo: op.tipo, cuenta: op.cuenta || null, numero: op.numero, hash: hash(codigo), exp: t + 10 * MIN, intentos: 0 })
+        verificados.delete(String(id))
+        enviosCodigo.set(op.numero, [...previos, t])
+        enviosIp.set(ip, [...porIp, t])
+        if (op.tipo === 'nueva') enviosNuevos.push(t)
+        await motor.mandarCodigoIngreso(op, codigo)
+        auditar({ herramienta: 'oauth', evento: 'codigo_enviado', tipo: op.tipo, cuenta: op.cuenta || undefined })
       } else {
-        auditar({ herramienta: 'oauth', evento: 'codigo_tope', cuenta: cuenta.id })
+        auditar({ herramienta: 'oauth', evento: 'codigo_tope', tipo: op.tipo, cuenta: op.cuenta || undefined })
       }
     } else {
-      auditar({ herramienta: 'oauth', evento: 'codigo_sin_cuenta' })
+      auditar({ herramienta: 'oauth', evento: op ? 'codigo_tope_ip' : 'codigo_sin_opcion' })
     }
-    // Misma respuesta exista o no la cuenta: no se puede averiguar qué números tienen prueba.
-    res.status(200).send(paginaCodigo({ id, cliente: p.nombre }))
+    // Misma respuesta en todos los casos: no se puede averiguar qué números tienen prueba.
+    res.status(200).send(paginaCodigo({ id }))
+  })
+
+  app.post('/ingreso/otro', form, (req, res) => {
+    res.set(cabecerasIngreso)
+    const p = pedido(req.body?.pedido)
+    if (!p) return vencido(res)
+    res.send(paginaNumero({ id: req.body.pedido, cliente: p.nombre }))
   })
 
   app.post('/ingreso/confirmar', form, (req, res) => {
-    res.set(cabecerasPagina())
+    res.set(cabecerasIngreso)
     const ip = req.ip || 'sin-ip'
     const t = Date.now()
     const { pedido: id, codigo } = req.body || {}
     const p = pedido(id)
-    if (!p) return res.status(400).send(paginaMensaje('El pedido de ingreso venció. Volvé a conectar desde tu ChatGPT, Claude o Grok.'))
+    if (!p) return vencido(res)
     const fallas = (fallasIp.get(ip) || []).filter((x) => t - x < 15 * MIN)
-    if (fallas.length >= 10) return res.status(429).send(paginaMensaje('Demasiados intentos. Esperá 15 minutos.'))
+    if (fallas.length >= 10) return res.status(429).send(paginaAviso('Hubo demasiados intentos con códigos que no coinciden.', { titulo: 'Esperá un rato', ayuda: 'Probá de nuevo en 15 minutos.' }))
     const c = codigos.get(String(id))
     const ok = c && c.exp >= t && c.intentos < 5 && crypto.timingSafeEqual(Buffer.from(c.hash), Buffer.from(hash(String(codigo || '').replace(/\D/g, ''))))
     if (!ok) {
@@ -100,10 +130,43 @@ export async function iniciarServidorPrueba({ motor, linea = null, puerto, urlPu
       if (c && c.intentos >= 5) codigos.delete(String(id))
       fallasIp.set(ip, [...fallas, t])
       auditar({ herramienta: 'oauth', evento: 'codigo_fallido', ip })
-      return res.status(401).send(paginaCodigo({ id, cliente: p.nombre, error: c && c.intentos < 5 ? 'Código incorrecto o vencido.' : 'Código vencido o con demasiados intentos. Volvé a empezar.' }))
+      return res.status(401).send(paginaCodigo({ id, error: c && c.intentos < 5 ? 'Ese código no coincide o ya venció. Fijate el último que te llegó.' : 'El código venció o tuvo demasiados intentos. Pedí uno nuevo con otro intento.' }))
     }
     codigos.delete(String(id))
-    conceder(id, { id: c.cuenta, org_id: 'prueba' }, res, { ip })
+    if (c.tipo === 'nueva') {
+      verificados.set(String(id), { numero: c.numero, exp: t + 15 * MIN })
+      auditar({ herramienta: 'oauth', evento: 'numero_verificado_sin_alta' })
+      return res.send(paginaAlta({ id, cliente: p.nombre }))
+    }
+    let cuenta = c.cuenta
+    if (c.tipo === 'pendiente') {
+      try { cuenta = motor.activarPorIngreso(c.cuenta) } catch (error) {
+        return res.status(400).send(paginaAviso(error.message, { titulo: 'No pudimos activar tu asistente', ayuda: VOLVER }))
+      }
+      auditar({ herramienta: 'oauth', evento: 'alta_verificada', cuenta })
+    }
+    if (c.tipo === 'pendiente') motor.mandarGuia(cuenta).catch((error) => log.error?.('guia', error.message))
+    conceder(id, { id: cuenta, org_id: 'prueba' }, res, { ip })
+  })
+
+  app.post('/ingreso/alta', form, (req, res) => {
+    res.set(cabecerasIngreso)
+    const { pedido: id, nombre, asistente } = req.body || {}
+    const p = pedido(id)
+    const v = verificados.get(String(id || ''))
+    if (!p || !v || v.exp < Date.now()) return vencido(res)
+    let cuenta
+    try {
+      cuenta = motor.altaDesdeIA({ nombre, asistente, whatsapp: v.numero })
+    } catch (error) {
+      const msj = error instanceof ErrorPrueba ? error.message : 'No pudimos crear tu asistente. Probá de nuevo.'
+      auditar({ herramienta: 'oauth', evento: 'alta_ia_rechazada' })
+      return res.status(400).send(paginaAlta({ id, cliente: p.nombre, error: msj, nombre: String(nombre || '').slice(0, 60), asistente: String(asistente || '').slice(0, 30) }))
+    }
+    verificados.delete(String(id))
+    auditar({ herramienta: 'oauth', evento: 'alta_ia', cuenta })
+    motor.mandarGuia(cuenta).catch((error) => log.error?.('guia', error.message))
+    conceder(id, { id: cuenta, org_id: 'prueba' }, res, { ip: req.ip || 'sin-ip' })
   })
 
   // ---------- página de conexión guiada (link que llega por WhatsApp en el alta) ----------
@@ -111,7 +174,7 @@ export async function iniciarServidorPrueba({ motor, linea = null, puerto, urlPu
   app.get('/conectar/:token', (req, res) => {
     res.set({ ...cabecerasPagina(), 'Content-Security-Policy': CSP_CONEXION })
     const vista = motor.vistaConexion(req.params.token)
-    if (!vista) return res.status(404).send(paginaMensaje('Este link no es válido o la prueba ya no está activa.'))
+    if (!vista) return res.status(404).send(paginaAviso('Este link no es válido o tu prueba ya no está activa.', { titulo: 'Link no disponible', ayuda: 'Si te trabaste, escribile a tu asistente por WhatsApp y lo vemos.' }))
     res.type('html').send(paginaConexion({ vista, token: req.params.token, urlMcp: recurso.href }))
   })
   app.get('/conectar/:token/estado', (req, res) => {
@@ -224,29 +287,4 @@ ${img ? `<img src="${img}" alt="QR"><p style="display:block;text-align:center;bo
     })
     server.on('error', reject)
   })
-}
-
-function pagina(titulo, cuerpo) {
-  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Asistente de prueba · ${esc(titulo)}</title><style>${ESTILO}</style></head><body><main>${cuerpo}</main></body></html>`
-}
-
-function paginaNumero({ id, cliente, error }) {
-  return pagina('Conectar', `<h1>Conectar tu asistente</h1>
-<p><b>${esc(cliente)}</b> quiere manejar tu asistente de WhatsApp de prueba: ver tus contactos y respuestas y mandar mensajes con tu confirmación.</p>
-${error ? `<p class="err">${esc(error)}</p>` : ''}
-<form method="post" action="/ingreso/codigo">
-<input type="hidden" name="pedido" value="${esc(id)}">
-<label for="w">Tu WhatsApp (el que usaste en el alta)</label><input id="w" name="whatsapp" inputmode="tel" autocomplete="tel" placeholder="11 2345-6789" required>
-<button type="submit">Mandame el código</button></form>`)
-}
-
-function paginaCodigo({ id, cliente, error }) {
-  return pagina('Código', `<h1>Revisá tu WhatsApp</h1>
-<p>Si ese número tiene una prueba activa, te llegó un código de 6 dígitos desde la línea de prueba. Si no llega, fijate de haber mandado antes el mensaje de alta.</p>
-<p>Conectando: <b>${esc(cliente)}</b></p>
-${error ? `<p class="err">${esc(error)}</p>` : ''}
-<form method="post" action="/ingreso/confirmar">
-<input type="hidden" name="pedido" value="${esc(id)}">
-<label for="c">Código</label><input id="c" name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
-<button type="submit">Conectar</button></form>`)
 }

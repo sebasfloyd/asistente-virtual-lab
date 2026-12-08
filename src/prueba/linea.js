@@ -1,15 +1,18 @@
 // La línea de prueba compartida, detrás de una interfaz mínima para que el motor no dependa de Baileys:
-//   { numero(): string, estado(): {conectado, numero, qr}, enviar(numero, texto): Promise, alRecibir(fn({numero, texto})) }
+//   { numero(): string, estado(): {conectado, numero, qr}, enviar(numero, texto): Promise, enviarDocumento(numero, {archivo, nombre, caption}): Promise, alRecibir(fn({numero, texto})) }
 // crearLineaSimulada: para tests y para probar en la compu sin chip. crearLineaBaileys: WhatsApp real por QR.
 import { crearWhatsapp } from '../canales/whatsapp.js'
+import fs from 'node:fs'
 import { anexarJsonl } from '../panel.js'
 
 export function crearLineaSimulada({ numero = '5491100000000', falla = null } = {}) {
   let receptor = async () => {}
   const enviados = []
+  const documentos = [] // { numero, archivo, nombre, caption }: se registran, no salen
   return {
     nombre: 'simulada',
     enviados,
+    documentos,
     numero: () => numero,
     estado: () => ({ conectado: true, numero, qr: '', envioReal: true }),
     puedeEnviar: () => true,
@@ -17,6 +20,10 @@ export function crearLineaSimulada({ numero = '5491100000000', falla = null } = 
     async enviar(destino, texto) {
       if (falla && falla(destino, texto, enviados.length)) throw new Error('falla simulada')
       enviados.push({ numero: String(destino), texto: String(texto), ts: Date.now() })
+    },
+    async enviarDocumento(destino, { archivo, nombre, caption = '' }) {
+      if (falla && falla(destino, caption, enviados.length)) throw new Error('falla simulada')
+      documentos.push({ numero: String(destino), archivo, nombre, caption, ts: Date.now() })
     },
     // Simula que alguien le escribe a la línea.
     entrar(desde, texto) { return receptor({ numero: String(desde), texto: String(texto) }) },
@@ -53,6 +60,7 @@ export async function crearLineaBaileys({ dirSesion, envioReal = false, rutaSeco
       puedeEnviar: () => false,
       alRecibir() {},
       async enviar() { throw new Error('la línea de prueba no está disponible') },
+      async enviarDocumento() { throw new Error('la línea de prueba no está disponible') },
       cerrar() {},
     }
   }
@@ -69,6 +77,15 @@ export async function crearLineaBaileys({ dirSesion, envioReal = false, rutaSeco
       }
       if (!wa.estado().conectado) throw new Error('la línea de prueba no está conectada')
       await wa.enviar(`${destino}@s.whatsapp.net`, texto)
+    },
+    // PDF adjunto. En modo seco solo se registra (sin el archivo) en rutaSeco.
+    async enviarDocumento(destino, { archivo, nombre, mimetype = 'application/pdf', caption = '' }) {
+      if (!envioReal) {
+        if (rutaSeco) anexarJsonl(rutaSeco, { t: new Date().toISOString(), numero: destino, documento: nombre, archivo, texto: caption })
+        return
+      }
+      if (!wa.estado().conectado) throw new Error('la línea de prueba no está conectada')
+      await wa.enviarDocumento(`${destino}@s.whatsapp.net`, { buffer: fs.readFileSync(archivo), fileName: nombre, mimetype, caption })
     },
     cerrar() { wa.cerrar() },
   }

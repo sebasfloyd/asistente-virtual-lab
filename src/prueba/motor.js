@@ -2,8 +2,10 @@
 // No sabe nada de HTTP ni de Baileys: recibe una `linea` ({ enviar(numero, texto) }) y un almacén.
 // Toda función pública que toca datos de una persona recibe el id de SU cuenta (sale del token OAuth, nunca del modelo).
 import crypto from 'node:crypto'
+import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { ErrorPrueba, normalizarTelefono, numeroEntrante, digitos } from './telefono.js'
-import { INVITACION, BIENVENIDA, AYUDA_CONEXION, TOQUES, DIAS_TOQUE } from './textos.js'
+import { INVITACION, BIENVENIDA, AYUDA_CONEXION, TOQUES, DIAS_TOQUE, CODIGO_INGRESO, GUIA } from './textos.js'
 
 export { ErrorPrueba }
 
@@ -36,6 +38,10 @@ export const CONFIG_PRUEBA = {
   // Bandeja mínima: lo que la persona le escribe a la línea se reenvía a este WhatsApp (vacío = solo se guarda).
   adminWhatsapp: '',
   reenviosDia: 50,
+  // PDF de guía que sale como documento adjunto al quedar activa la cuenta (una vez, en horario). Si falta, no sale.
+  guiaPdf: fileURLToPath(new URL('./publico/guia-asistente.pdf', import.meta.url)),
+  guiaNombre: 'Guía de tu asistente.pdf',
+  guiaHoras: 24, // si no pudo salir (fuera de horario, sin archivo o error), se reintenta en el cron hasta 24 h después del alta
 }
 
 export const CAMPOS_NEGOCIO = { que_hace: 'Qué hace', precios: 'Precios y servicios', como_hablo: 'Cómo habla' }
@@ -147,6 +153,30 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     return { cuenta: id, codigo, mensaje_de_alta: `hola ${codigo}`, numero }
   }
 
+  // Verificación del alta: los 7 días corren desde acá.
+  function activar(cu, t = ahora()) {
+    Object.assign(cu, { estado: 'activa', codigoAlta: null, verificadaEn: t, venceEn: t + c.diasPrueba * DIA, guiaPendiente: true })
+  }
+
+  // Guía en PDF al dueño, como documento adjunto. Una sola vez por cuenta (guiaEnviadaEn), solo cuentas activadas con
+  // esta versión (guiaPendiente) y en horario de la línea; si no se puede ahora, la reintenta el cron.
+  async function mandarGuia(cu, t = ahora()) {
+    if (!cu?.guiaPendiente || cu.guiaEnviadaEn || !activa(cu, t)) return false
+    if (!enHorario(t) || !linea.enviarDocumento || !lineaLista()) return false
+    if (!fs.existsSync(c.guiaPdf)) return false
+    try {
+      await linea.enviarDocumento(cu.whatsapp, { archivo: c.guiaPdf, nombre: c.guiaNombre, caption: GUIA(cu) })
+    } catch (error) {
+      log('error_envio_guia', { cuenta: cu.id, error: error.message })
+      return false
+    }
+    cu.guiaEnviadaEn = t
+    delete cu.guiaPendiente
+    guardar()
+    log('guia_enviada', { cuenta: cu.id })
+    return true
+  }
+
   // Alta desde la web (ruptiveai.com/asistente): crea la cuenta y la invita por WhatsApp con su código.
   // Sin línea lista, la invitación queda en cola y sale sola cuando se conecte (tareasPeriodicas).
   async function altaWeb(datos = {}) {
@@ -162,7 +192,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
 
   async function invitar(cu) {
     if (!lineaLista()) return false
-    if (!(await mandarSistema(cu, INVITACION(cu, cu.codigoAlta)))) return false
+    if (!(await mandarSistema(cu, INVITACION(cu)))) return false
     cu.invitadoEn = ahora()
     guardar()
     log('invitacion', { cuenta: cu.id })
@@ -196,16 +226,18 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     const cuerpo = String(texto || '').trim().slice(0, 2000)
     if (!numero || !cuerpo) return { tipo: 'ignorado' }
 
-    // 1) Mensaje de alta: "hola ABC123" desde el número registrado.
+    // 1) Mensaje de alta: "hola ABC123" desde el número registrado, o un "hola" a secas desde ese número
+    //    (la invitación ya no lleva código: contestar desde ese WhatsApp prueba que es suyo).
     const posibles = cuerpo.toUpperCase().match(/\b[A-Z0-9]{6}\b/g) || []
     const pendiente = cuentas().find((cu) => cu.estado === 'pendiente' && pendienteViva(cu, t) && posibles.includes(cu.codigoAlta))
+      || (/^\W*hola\b/.test(plegar(cuerpo)) && cuentas().find((cu) => cu.estado === 'pendiente' && pendienteViva(cu, t) && cu.whatsapp === numero))
     if (pendiente) {
       if (pendiente.whatsapp !== numero) {
         log('alta_otro_numero', { cuenta: pendiente.id })
         await linea.enviar(numero, 'Ese código de alta está registrado con otro número. Escribí desde el WhatsApp que pusiste en el alta.').catch(() => {})
         return { tipo: 'alta_rechazada' }
       }
-      Object.assign(pendiente, { estado: 'activa', codigoAlta: null, verificadaEn: t, venceEn: t + c.diasPrueba * DIA })
+      activar(pendiente, t)
       registrarMensaje(pendiente, { dir: 'in', numero, quien: 'vos', texto: cuerpo })
       guardar()
       log('alta_verificada', { cuenta: pendiente.id })
@@ -214,6 +246,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
         pendiente.linkEnviadoEn = ahora()
         guardar()
       }
+      await mandarGuia(pendiente)
       return { tipo: 'alta', cuenta: pendiente.id }
     }
 
@@ -484,6 +517,10 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     }
     for (const cu of cuentas()) {
       if (!activa(cu, t)) continue
+      if (cu.guiaPendiente && !cu.guiaEnviadaEn) {
+        if (t - cu.verificadaEn > c.guiaHoras * 60 * MIN) { delete cu.guiaPendiente; guardar(); log('guia_vencida', { cuenta: cu.id }) }
+        else await mandarGuia(cu, t) // queda en el log (guia_enviada); no entra en hechos para no mezclarla con los textos
+      }
       cu.toques ||= {}
       if (cu.linkEnviadoEn && !cu.conectoEn && !cu.ayudaEnviadaEn && t - cu.linkEnviadoEn >= c.ayudaConexionMin * MIN) {
         if (!c.textos_aprobados) bloqueado('ayuda_conexion', cu)
@@ -586,6 +623,54 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     return cuentas().filter((cu) => cu.whatsapp === numero && cu.estado === 'activa').sort((a, b) => b.verificadaEn - a.verificadaEn)[0] || null
   }
 
+  // Un solo código: qué pasa con un número que pide código en la pantalla de conexión de la IA.
+  //   'cuenta'    → ya verificada: el código solo autoriza la IA.
+  //   'pendiente' → alta sin verificar (ej. desde la web): el código verifica el alta y autoriza la IA de una.
+  //   'nueva'     → sin alta: después del código, la persona se da de alta ahí mismo.
+  //   null        → no se manda nada (número inválido, el de la línea, contacto de otra prueba o línea sin poder mandar).
+  // La pantalla responde igual en todos los casos: no se puede averiguar qué números tienen prueba.
+  function opcionIngreso(crudo) {
+    let numero
+    try { numero = normalizarTelefono(crudo) } catch { return null }
+    const t = ahora()
+    const cu = cuentaParaIngreso(numero)
+    if (cu) return { tipo: 'cuenta', cuenta: cu.id, asistente: cu.asistente, numero }
+    const pend = cuentas().find((x) => x.whatsapp === numero && x.estado === 'pendiente' && pendienteViva(x, t))
+    if (pend) return { tipo: 'pendiente', cuenta: pend.id, asistente: pend.asistente, numero }
+    if (!lineaLista() || numero === numeroLinea() || duenioDeContacto(numero, t)) return null
+    return { tipo: 'nueva', asistente: null, numero }
+  }
+
+  async function mandarCodigoIngreso(opcion, codigo) {
+    return mandarSistema({ id: opcion.cuenta || null, whatsapp: opcion.numero }, CODIGO_INGRESO(opcion.asistente, codigo))
+  }
+
+  // El código de la pantalla de conexión verificó el número de un alta pendiente: queda activa (sin bienvenida:
+  // la persona ya está conectando su IA).
+  function activarPorIngreso(cuentaId) {
+    const cu = cuentaDe(cuentaId)
+    const t = ahora()
+    if (cu.estado === 'activa') return cu.id
+    if (!pendienteViva(cu, t)) throw new ErrorPrueba('Tu alta venció. Volvé a empezar desde tu IA.')
+    activar(cu, t)
+    cu.verificadaPor = 'ia'
+    guardar()
+    log('alta_verificada', { cuenta: cu.id, via: 'ia' })
+    return cu.id
+  }
+
+  // Alta hecha desde la pantalla de conexión, con el número ya verificado por el código. Mismas reglas que alta().
+  function altaDesdeIA({ nombre, asistente, whatsapp }) {
+    const r = alta({ nombre, asistente: limpio(asistente, 30) || 'Max', whatsapp })
+    const cu = d().cuentas[r.cuenta]
+    cu.origen = 'ia'
+    cu.verificadaPor = 'ia'
+    activar(cu)
+    guardar()
+    log('alta_verificada', { cuenta: cu.id, via: 'ia' })
+    return cu.id
+  }
+
   return {
     config: c,
     alta,
@@ -613,6 +698,11 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     metricas,
     linkConexion: (cuentaId) => linkConexion(cuentaDe(cuentaId)),
     cuentaParaIngreso,
+    opcionIngreso,
+    mandarCodigoIngreso,
+    activarPorIngreso,
+    altaDesdeIA,
+    mandarGuia: (cuentaId) => mandarGuia(cuentaDe(cuentaId)),
     existeCuenta: (id) => Boolean(d().cuentas[id] && d().cuentas[id].estado === 'activa'),
     mandarSistema: (cuentaId, texto) => mandarSistema(cuentaDe(cuentaId), texto),
     _borradores: borradores,

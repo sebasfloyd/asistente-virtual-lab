@@ -32,7 +32,7 @@ test('alta web: invita al toque si la línea está lista, con el texto aprobado'
   const h = armar()
   const r = await h.motor.altaWeb({ nombre: 'Lucas Pérez', whatsapp: '11 2222-3333', negocio: 'x', que_hace: 'Clases de guitarra' })
   assert.deepEqual([r.invitacion, r.asistente], ['enviada', 'Max'])
-  assert.deepEqual(h.linea.para(LUCAS), [`¡Hola Lucas! Para activar a Max mandame: hola ${r.codigo}`])
+  assert.deepEqual(h.linea.para(LUCAS), ['¡Hola Lucas! Para activar a Max contestame: hola'])
   assert.equal((await h.linea.entrar(LUCAS, `hola ${r.codigo}`)).tipo, 'alta')
   assert.match(h.motor.negocio(r.cuenta).texto, /Clases de guitarra/)
   // nombre de asistente propio, y uno inválido cae en Max

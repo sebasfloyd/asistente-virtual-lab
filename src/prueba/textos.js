@@ -5,10 +5,19 @@
 const pila = (nombre) => String(nombre || '').trim().split(/\s+/)[0]
 const ia = (cu) => cu.ia || 'tu ChatGPT'
 
-// Invitación a una persona que se anotó en ruptiveai.com/asistente (aprobada por Seba, 7/12).
-export const INVITACION = (cu, codigo) => [
-  `¡Hola ${pila(cu.nombre)}! Para activar a ${cu.asistente} mandame: hola ${codigo}`,
+// Invitación a una persona que se anotó en ruptiveai.com/asistente (aprobada por Seba, 7/12). Ajuste del 8/12: sin
+// código (contestar "hola" desde ese WhatsApp ya lo verifica), así el único código es el de conectar la IA.
+export const INVITACION = (cu) => [
+  `¡Hola ${pila(cu.nombre)}! Para activar a ${cu.asistente} contestame: hola`,
 ]
+
+// Código de la pantalla de conexión de la IA. Si el número tenía un alta pendiente, este mismo código la activa.
+export const CODIGO_INGRESO = (asistente, codigo) => [
+  `Tu código para conectar ${asistente ? `a ${asistente}` : 'tu asistente'}: ${codigo}. Vence en 10 minutos. Si no lo pediste, ignoralo.`,
+]
+
+// Texto del PDF de guía (va como pie del documento adjunto, al quedar activa la cuenta). Nuevo el 8/12: falta el OK de Seba.
+export const GUIA = (cu) => `Te dejo la guía de ${cu.asistente}: qué puede hacer por vos y cómo pedírselo.`
 
 export const BIENVENIDA = (cu, link) => [
   `¡Hola ${pila(cu.nombre)}! Soy ${cu.asistente}, tu asistente. En 2 minutos me conectás a tu ChatGPT y empiezo a trabajar: ${link}`,

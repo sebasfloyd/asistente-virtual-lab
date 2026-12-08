@@ -111,6 +111,11 @@ export async function crearWhatsapp({ dirSesion, onMensaje, log = () => {}, clie
       await sock.sendMessage(jid, { text: aWhatsapp(texto) })
       await sock.sendPresenceUpdate('paused', jid).catch(() => {})
     },
+    // Documento adjunto (ej. el PDF de la guía): va como archivo, no como link.
+    async enviarDocumento(jid, { buffer, fileName, mimetype = 'application/pdf', caption = '' }) {
+      if (!sock) throw new Error('WhatsApp no está conectado.')
+      await sock.sendMessage(jid, { document: buffer, mimetype, fileName, ...(caption ? { caption: aWhatsapp(caption) } : {}) })
+    },
     cerrar() {
       parado = true
       sock?.end?.()

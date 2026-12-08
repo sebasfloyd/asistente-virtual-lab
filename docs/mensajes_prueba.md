@@ -9,7 +9,10 @@ Todos van solo al WhatsApp de la propia persona. Los toques de días salen una v
 
 ## Aprobados (7/12/2026, Seba)
 
-**Bienvenida** (al mandar "hola CÓDIGO", al toque)
+**Invitación** (alta desde la web; ajuste del 8/12: sin código, así el único código es el de conectar la IA)
+1. ¡Hola <Lucas>! Para activar a <Max> contestame: hola
+
+**Bienvenida** (al contestar "hola" o "hola CÓDIGO", al toque)
 1. ¡Hola <Lucas>! Soy <Max>, tu asistente. En 2 minutos me conectás a tu ChatGPT y empiezo a trabajar: <link a la página de conexión>
 
 **Ayuda para conectar** (a los 3 min del link, si todavía no conectó su IA; una vez)
@@ -32,6 +35,16 @@ Todos van solo al WhatsApp de la propia persona. Los toques de días salen una v
 **Día 6: resumen con números reales** ("mandó" = solo WhatsApp a contactos)
 1. Tu semana con <Max>: mandó <N> mensajes, te contestaron <N> veces y sumaste <N> contactos.
 2. Para quedártelo: conectá tu línea de WhatsApp y sigue igual por USD 39/mes. Tus contactos y mensajes pasan con vos.
+
+## Nuevos (8/12/2026, falta el OK de Seba)
+
+**Código para conectar la IA** (pantalla de conexión de ChatGPT, Claude o Grok; también activa un alta pendiente)
+1. Tu código para conectar a <Max>: <123456>. Vence en 10 minutos. Si no lo pediste, ignoralo.
+   (Número sin alta: "Tu código para conectar tu asistente: …")
+
+**Guía en PDF** (documento adjunto "Guía de tu asistente.pdf", una vez, al quedar activa; en horario 9 a 21 h; si falta
+`src/prueba/publico/guia-asistente.pdf` no sale)
+- Pie del documento: Te dejo la guía de <Max>: qué puede hacer por vos y cómo pedírselo.
 
 Notas:
 - Bandeja: lo que la persona le escribe a la línea (respuesta al check-in, a la ayuda, etc.) se guarda en su cuenta y

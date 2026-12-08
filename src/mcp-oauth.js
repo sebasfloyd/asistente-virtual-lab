@@ -14,8 +14,8 @@ export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 // Opcionales para otros ingresos (prueba gratis multi-persona): existeUsuario(id) reemplaza a usuarios[id],
-// paginaAutorizar({ id, cliente, redirect }) reemplaza la página de clave, y conceder(pedido, usuario, res) cierra el ingreso.
-export function crearProveedor({ errores, archivoEstado, recurso, usuarios = {}, existeUsuario = (id) => Boolean(usuarios[id]), paginaAutorizar = null, scopePorDefecto = 'panel', redirectsPermitidos = [], auditar, ttlAccesoSeg = 3600, ttlRefrescoDias = 30 }) {
+// paginaAutorizar({ id, cliente, redirect }) reemplaza la página de clave (cabecerasAutorizar ajusta su CSP), y conceder(pedido, usuario, res) cierra el ingreso.
+export function crearProveedor({ errores, archivoEstado, recurso, usuarios = {}, existeUsuario = (id) => Boolean(usuarios[id]), paginaAutorizar = null, cabecerasAutorizar = null, scopePorDefecto = 'panel', redirectsPermitidos = [], auditar, ttlAccesoSeg = 3600, ttlRefrescoDias = 30 }) {
   const { InvalidClientMetadataError, InvalidGrantError, InvalidTokenError, InvalidTargetError } = errores;
   // ---------- estado persistente ----------
   let estado = { clientes: {}, accesos: {}, refrescos: {} };
@@ -93,7 +93,7 @@ export function crearProveedor({ errores, archivoEstado, recurso, usuarios = {},
       if (!recursoOk(params.resource)) throw new InvalidTargetError('resource no corresponde a este servidor');
       const id = azar(24);
       pendientes.set(id, { cliente: cliente.client_id, nombre: nombreCliente(cliente), params: { ...params, resource: params.resource?.href }, exp: Date.now() + 10 * MIN });
-      res.status(200).set(cabecerasPagina()).send((paginaAutorizar || paginaIngreso)({ id, cliente: nombreCliente(cliente), redirect: params.redirectUri }));
+      res.status(200).set({ ...cabecerasPagina(), ...(cabecerasAutorizar || {}) }).send((paginaAutorizar || paginaIngreso)({ id, cliente: nombreCliente(cliente), redirect: params.redirectUri }));
     },
 
     async challengeForAuthorizationCode(cliente, codigo) {

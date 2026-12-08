@@ -44,7 +44,7 @@
       if (v.conectado) {
         var ia = !v.ia || v.ia === 'Otra IA' ? 'IA' : v.ia
         document.getElementById('estado').classList.add('ok')
-        document.getElementById('estado-texto').textContent = 'Tu ' + ia + ' ya habla con ' + asistente + ' ✅'
+        document.getElementById('estado-texto').textContent = 'Tu ' + ia + ' ya habla con ' + asistente
         pintarPedidos(v.pedidos || [])
         document.getElementById('pedidos').hidden = false
         if (ia === 'Claude' || ia === 'Grok') document.querySelector('[data-tab="' + ia.toLowerCase() + '"]').click()

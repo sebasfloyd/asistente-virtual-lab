@@ -127,15 +127,15 @@ test('prueba gratis: flujo MCP completo para dos personas con el SDK cliente', {
     assert.deepEqual([vEstA.conectado, vEstA.ia, vEstA.pedidos.length], [true, 'ChatGPT', 3])
     const linkB = new URL(linea.para(ANA)[0].match(/(http:\/\/\S+\/conectar\/\S+)$/)[1])
     assert.equal((await estado(linkB)).ia, 'Claude')
-    assert.match(await (await f(link.pathname)).text(), /Tu ChatGPT ya habla con Max ✅/)
+    assert.match(await (await f(link.pathname)).text(), /Tu ChatGPT ya habla con Max</)
 
-    // un número sin prueba no recibe código, pero la página es la misma
+    // el número de la línea no recibe código, pero la página es la misma
     const n = linea.enviados.length
     const prov = proveedorCliente()
     await assert.rejects(new dep.Client({ name: 'x', version: '1' }).connect(new dep.StreamableHTTPClientTransport(urlMcp, { authProvider: prov })))
     const u = new URL(prov.urlAutorizar)
     const ped = (await (await f(u.pathname + u.search)).text()).match(/name="pedido" value="([^"]+)"/)[1]
-    const r = await f('/ingreso/codigo', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ pedido: ped, whatsapp: '1199990000' }) })
+    const r = await f('/ingreso/codigo', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ pedido: ped, whatsapp: linea.numero() }) })
     assert.equal(r.status, 200)
     assert.equal(linea.enviados.length, n)
 
