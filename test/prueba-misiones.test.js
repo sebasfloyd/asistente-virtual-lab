@@ -83,7 +83,7 @@ test('camino feliz: misión 1 en lugar de la ayuda, "Listo, salió", aviso con c
   assert.deepEqual(await correr(h), ['mision1'], 'en lugar de ayuda_conexion')
   let lucas = h.linea.para(LUCAS)
   assert.equal(lucas.length, 3, 'bienvenida + misión 1 (2 renglones porque todavía no conectó)')
-  assert.equal(lucas[1], 'Lucas, tu primer encargo: cuando me conectes, copiale esto a tu IA: "Escribile a mi última clienta y ofrecele un turno esta semana". Elegí a alguien que conteste enseguida.')
+  assert.equal(lucas[1], 'Lucas, tu primer encargo: cuando me conectes, copiale esto a tu IA: "Escribile a mi último cliente y ofrecele un turno esta semana". Elegí a alguien que conteste enseguida.')
   assert.equal(lucas[2], `Si te trabaste conectándome, abrí de nuevo este link: ${h.motor.linkConexion(a)}`)
   assert.equal(lucas.some((x) => /vi que todavía no me conectaste/.test(x)), false, 'la ayuda de los 3 min no sale')
 
@@ -105,7 +105,7 @@ test('camino feliz: misión 1 en lugar de la ayuda, "Listo, salió", aviso con c
   assert.deepEqual(await correr(h), [], 'la misión 3 espera 10 min después de la respuesta')
   h.reloj.avanzar(1 * MIN)
   assert.deepEqual(await correr(h), ['mision3'])
-  assert.equal(h.linea.para(LUCAS).at(-1), 'Lucas, un paso más: decile a ChatGPT "guardá en mi negocio que la sesión de una hora sale [tu precio] y que a mis clientas las trato de vos". Así escribo con tu voz y sin inventar precios.')
+  assert.equal(h.linea.para(LUCAS).at(-1), 'Lucas, un paso más: decile a ChatGPT "guardá en mi negocio que la sesión de una hora sale [tu precio] y que a mis clientes los trato de vos". Así escribo con tu voz y sin inventar precios.')
   h.reloj.avanzar(2 * HORA)
   const n = h.linea.para(LUCAS).length
   assert.deepEqual(await correr(h), [], 'cada misión una sola vez')

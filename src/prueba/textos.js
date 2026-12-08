@@ -71,8 +71,8 @@ export const RUBROS = [
   {
     id: 'salud',
     palabras: /\b(masaj|estetica|spa\b|unas|manicur|peluquer|barber|belleza|cosmetolog|depilacion|kinesiolog|fisio|nutricion|psicolog|terap|odontolog|dentist|medic|salud|pilates|yoga|entrenador|gimnasio|maquillaj|pestanas|facial|reiki)/,
-    frase: 'Escribile a mi última clienta y ofrecele un turno esta semana',
-    ejemplo: 'guardá en mi negocio que la sesión de una hora sale [tu precio] y que a mis clientas las trato de vos',
+    frase: 'Escribile a mi último cliente y ofrecele un turno esta semana',
+    ejemplo: 'guardá en mi negocio que la sesión de una hora sale [tu precio] y que a mis clientes los trato de vos',
   },
   {
     id: 'educacion',

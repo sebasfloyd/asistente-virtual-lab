@@ -46,7 +46,7 @@ Todos van solo al WhatsApp de la propia persona. Los toques de días salen una v
 `src/prueba/publico/guia-asistente.pdf` no sale)
 - Pie del documento: Te dejo la guía de <Max>: qué puede hacer por vos y cómo pedírselo.
 
-## Nuevos (falta el OK de Seba)
+## Misiones (aprobadas por Seba el 8/12/2026)
 
 Tres misiones para los primeros 10 minutos: llevan a la persona a que un contacto le conteste y el asistente le avise.
 Están apagadas hasta el OK: salen solo con `PRUEBA_MISIONES=true`. Prendidas, la **misión 1 reemplaza a la ayuda de
@@ -57,7 +57,7 @@ sistema que salen solos. Solo para cuentas verificadas después de prender la ba
 
 | Rubro | Frase para copiar en la IA (misión 1) | Ejemplo para "mi negocio" (misión 3) |
 |---|---|---|
-| Masajes, estética, salud | Escribile a mi última clienta y ofrecele un turno esta semana | guardá en mi negocio que la sesión de una hora sale [tu precio] y que a mis clientas las trato de vos |
+| Masajes, estética, salud | Escribile a mi último cliente y ofrecele un turno esta semana | guardá en mi negocio que la sesión de una hora sale [tu precio] y que a mis clientes los trato de vos |
 | Consultoría, servicios profesionales | Escribile a un cliente contento con mi trabajo y pedile que me deje una reseña | guardá en mi negocio que la primera reunión es sin cargo y que hablo cercano pero profesional |
 | Comercio, tienda | Escribile a un cliente que me compró hace poco y preguntale si le llegó todo bien | guardá en mi negocio que hago envíos a todo el país y que el envío sale [tu precio] |
 | Gastronomía | Escribile a un cliente habitual y preguntale si quiere reservar para este finde | guardá en mi negocio que abrimos de martes a domingo y que las reservas son por WhatsApp |
