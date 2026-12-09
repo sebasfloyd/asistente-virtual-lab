@@ -14,7 +14,13 @@ const MIN = 60_000
 const hash = (t) => crypto.createHash('sha256').update(String(t)).digest('hex')
 
 // Callbacks aceptados además de ChatGPT (chatgpt.com/connector/oauth/<id>) y loopback, que ya acepta mcp-oauth.js.
-export const REDIRECTS_PRUEBA = ['https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback']
+// Claude y Grok. Grok no publica su callback y cambió con el tiempo: van los que reportaron otros servidores (dic 2026).
+// Si Grok manda otro, el rechazo queda auditado como registro_rechazado con la URI exacta.
+export const REDIRECTS_PRUEBA = [
+  'https://claude.ai/api/mcp/auth_callback', 'https://claude.com/api/mcp/auth_callback',
+  'https://grok.com/connectors/oauth/callback', 'https://grok.com/connectors-oauth-exchange-code/',
+  'https://www.cursor.com/agents/mcp/oauth/callback',
+]
 
 export async function iniciarServidorPrueba({ motor, linea = null, puerto, urlPublica, dirDatos, host = '127.0.0.1', redirectsPermitidos = REDIRECTS_PRUEBA, claveAdmin = '', claveAlta = '', permitirSimular = false, log = console }) {
   const [{ default: express }, { McpServer }, { StreamableHTTPServerTransport }, router, bearer, errores, { z }] = await Promise.all([
