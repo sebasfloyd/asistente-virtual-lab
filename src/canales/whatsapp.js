@@ -4,7 +4,7 @@ import { aWhatsapp } from '../formato.js'
 export { esJidIgnorado, textoDeWhatsapp }
 
 // qrEnTerminal=false: no imprime el QR en ASCII (servidores con pm2: el QR se ve en una página de admin).
-export async function crearWhatsapp({ dirSesion, onMensaje, log = () => {}, clientes = '', duenio = '', qrEnTerminal = true }) {
+export async function crearWhatsapp({ dirSesion, onMensaje, log = () => {}, clientes = '', duenio = '', qrEnTerminal = true, adjuntos = false }) {
   let baileys
   let qrcode
   let pino
@@ -78,7 +78,7 @@ export async function crearWhatsapp({ dirSesion, onMensaje, log = () => {}, clie
     sock.ev.on('messages.upsert', async (evento) => {
       if (evento.type !== 'notify') return
       for (const mensaje of evento.messages || []) {
-        const entrada = textoDeWhatsapp(mensaje)
+        const entrada = textoDeWhatsapp(mensaje, { adjuntos })
         if (!entrada || !atiendeWhatsapp(mensaje, { clientes, duenio })) continue
         const k = mensaje.key || {}
         const real = [k.senderPn, k.remoteJidAlt].find((j) => String(j || '').endsWith('@s.whatsapp.net'))

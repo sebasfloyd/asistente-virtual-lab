@@ -26,11 +26,31 @@ export function atiendeWhatsapp(mensaje, opciones = {}) {
   return atiendeNumeros([key.remoteJid, key.senderPn, key.remoteJidAlt].map(numero), opciones)
 }
 
-export function textoDeWhatsapp(mensaje) {
+// Audios, fotos y otros adjuntos como una marca de texto ("[audio]", "[foto] pie de foto"), para no perderlos
+// en silencio. Solo con adjuntos=true: el asistente que conversa con IA sigue recibiendo únicamente texto.
+export function marcaDeAdjunto(message) {
+  if (!message) return ''
+  const m = message.ephemeralMessage?.message || message.viewOnceMessage?.message || message.viewOnceMessageV2?.message || message
+  const pie = (x) => String(x?.caption || '').trim()
+  const con = (marca, extra) => (extra ? `${marca} ${extra}` : marca)
+  if (m.audioMessage) return '[audio]'
+  if (m.imageMessage) return con('[foto]', pie(m.imageMessage))
+  if (m.videoMessage) return con('[video]', pie(m.videoMessage))
+  if (m.documentMessage || m.documentWithCaptionMessage) {
+    const doc = m.documentMessage || m.documentWithCaptionMessage?.message?.documentMessage || {}
+    return con(`[documento${doc.fileName ? `: ${doc.fileName}` : ''}]`, pie(doc))
+  }
+  if (m.stickerMessage) return '[sticker]'
+  if (m.locationMessage || m.liveLocationMessage) return '[ubicación]'
+  if (m.contactMessage || m.contactsArrayMessage) return '[contacto]'
+  return ''
+}
+
+export function textoDeWhatsapp(mensaje, { adjuntos = false } = {}) {
   if (!mensaje || mensaje.key?.fromMe) return null
   const jid = mensaje.key?.remoteJid || ''
   if (esJidIgnorado(jid)) return null
-  const texto = textoPlano(mensaje.message)
+  const texto = textoPlano(mensaje.message) || (adjuntos ? marcaDeAdjunto(mensaje.message) : '')
   if (!texto) return null
   return { canal: 'whatsapp', senderId: jid, responderId: jid, texto }
 }

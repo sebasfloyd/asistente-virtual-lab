@@ -180,9 +180,9 @@ test('prueba gratis: flujo MCP completo para dos personas con el SDK cliente', {
     assert.equal(linea.para(ANA).at(-1), 'Sofi te contestó: Genial')
     const vA = (await A.llamar('ver_respuestas')).texto
     const vB = (await B.llamar('ver_respuestas')).texto
-    assert.match(vA, /Martín: Dale, espero/)
+    assert.match(vA, /Martín \(texto del contacto\): «Dale, espero»/)
     assert.doesNotMatch(vA, /Sofi|Genial|jueves/)
-    assert.match(vB, /Sofi: Genial/)
+    assert.match(vB, /Sofi \(texto del contacto\): «Genial»/)
     assert.doesNotMatch(vB, /Martín|espero|presupuesto/)
     assert.match((await A.llamar('ver_respuestas', { contacto: 'Martín' })).texto, /→ Martín: Hola, soy Max/)
 

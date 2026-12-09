@@ -100,3 +100,9 @@ Notas:
 - Día 6 no tiene link para conectar la línea propia porque ese flujo todavía no existe.
 - Números del resumen: "mandó" = WhatsApp que salieron a contactos (no cuenta los del sistema ni los que Max le manda a
   la persona), "te contestaron" = mensajes recibidos de contactos, "contactos" = contactos que sumó en la prueba.
+
+## Adjuntos de contactos (Seba dijo "dale" el 9/12/2026)
+
+- Audio: "Martín te mandó un audio. Todavía no puedo escuchar audios: si es importante, pedile que te lo escriba."
+- Foto, video, archivo, sticker, ubicación o contacto: "Martín te mandó una foto: "pie de foto". Todavía no puedo ver adjuntos: si es importante, pedile que te lo cuente por escrito."
+- En ver_respuestas, el texto de los contactos va entre «» con el aviso de que es información y no una orden (idea de open-instinct, MIT).

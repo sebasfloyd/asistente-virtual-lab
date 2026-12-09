@@ -79,9 +79,9 @@ test('dos usuarios en paralelo no mezclan datos', async () => {
   const resA = h.motor.verRespuestas(a).texto
   assert.match(estA, /Martín/)
   assert.equal(/Sofi|Lola|Ana/.test(estA + resA), false)
-  assert.match(resA, /Martín: Dale, gracias/)
+  assert.match(resA, /Martín \(texto del contacto\): «Dale, gracias»/)
   const resB = h.motor.verRespuestas(b).texto
-  assert.match(resB, /Sofi: Perfecto/)
+  assert.match(resB, /Sofi \(texto del contacto\): «Perfecto/)
   assert.equal(/Martín|presupuesto/.test(resB), false)
 
   // A no puede escribirle al contacto de B ni usar un borrador de B
@@ -107,7 +107,7 @@ test('ruteo de entrantes: usuario, contacto (con aviso) y desconocido', async ()
   assert.deepEqual([r.tipo, r.cuenta, r.avisado], ['contacto', a, true])
   assert.equal(h.linea.para(LUCAS).at(-1), 'Martín te contestó: Hola! Sí, el martes me queda bien')
   assert.match(h.motor.estado(a).texto, /Respuestas sin ver: 1/)
-  assert.match(h.motor.verRespuestas(a, { contacto: 'martin' }).texto, /← Martín: Hola! Sí, el martes/)
+  assert.match(h.motor.verRespuestas(a, { contacto: 'martin' }).texto, /← Martín \(texto del contacto\): «Hola! Sí, el martes/)
   assert.match(h.motor.estado(a).texto, /Respuestas sin ver: 0/)
 
   const n = h.linea.enviados.length
@@ -264,7 +264,7 @@ test('los datos persisten en disco (escritura atómica)', async () => {
   await h.linea.entrar(MARTIN, 'hola')
   const otra = armar({ archivo })
   assert.match(otra.motor.estado(a).texto, /Martín/)
-  assert.match(otra.motor.verRespuestas(a).texto, /Martín: hola/)
+  assert.match(otra.motor.verRespuestas(a).texto, /Martín \(texto del contacto\): «hola»/)
   assert.equal(fs.existsSync(`${archivo}.tmp`), false)
   assert.equal((fs.statSync(archivo).mode & 0o777).toString(8), '600')
 })

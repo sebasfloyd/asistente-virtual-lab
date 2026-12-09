@@ -42,6 +42,7 @@ export async function crearLineaBaileys({ dirSesion, envioReal = false, rutaSeco
     dirSesion,
     clientes: 'todos',
     qrEnTerminal: false,
+    adjuntos: true,
     log,
       onMensaje: async (entrada) => {
         const numero = wa?.numeroDe(entrada.senderId) || ''
