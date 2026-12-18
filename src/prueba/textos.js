@@ -63,16 +63,17 @@ export const DIAS_TOQUE = { dia1: 1, dia2: 2, dia5: 5, dia6: 6 }
 // ---------- Charla por WhatsApp con la persona (18/12): el asistente siempre contesta ----------
 export const CHARLA = {
   sin_ia: (cu, link) => [`Ahora no puedo tomar tu pedido por acá. Pedímelo desde ${cu.conectoEn ? ia(cu) : `tu IA (se conecta acá: ${link})`} o probá de nuevo en un rato.`],
-  audio: () => ['Todavía no puedo escuchar audios. Escribímelo y lo hago.'],
+  audio: () => ['No pude escuchar ese audio. Mandame uno más corto o escribímelo.'],
   adjunto: () => ['Todavía no puedo ver adjuntos. Contame por escrito qué necesitás.'],
   tope: (cu) => [`Por hoy llegamos al máximo de mensajes por acá. Seguimos mañana${cu.conectoEn ? `, o pedímelo desde ${ia(cu)}` : ''}.`],
   confirmar_programado: (n, cuando) => `A esta hora no le escribo a tus contactos. ¿${n > 1 ? 'Los' : 'Lo'} mando ${cuando}? Contestame "sí" o decime qué cambio.`,
+  confirmar_hora: (n) => `¿${n > 1 ? 'Los' : 'Lo'} dejo programado${n > 1 ? 's' : ''}? Contestame "sí" o decime qué cambio.`,
   programado: (nombres, cuando) => `Listo, le escribo a ${nombres} ${cuando}. Si cambiás de idea, decime y no lo mando.`,
   salio_programado: (nombre) => `Ya le mandé a ${nombre} el mensaje que dejaste programado. Cuando conteste, te aviso acá.`,
   descartado: () => ['Listo, no mando nada.'],
   cierre_respuesta: () => 'Si querés contestarle, decime acá qué le digo.',
   no_entendi: () => ['No te entendí bien. ¿Me lo decís de otra forma?'],
-  borrador: (contacto) => `Así le va a llegar a ${contacto}:`,
+  borrador: (nombre, cuando = '') => `Así le va a llegar a ${nombre}${cuando ? `, ${cuando}` : ''}:`,
   confirmar: (n) => (n > 1 ? '¿Los mando? Contestame "sí" o decime qué cambio.' : '¿Lo mando? Contestame "sí" o decime qué cambio.'),
   enviado: (nombres) => `Listo, le escribí a ${nombres}. Cuando conteste, te aviso acá.`,
 }

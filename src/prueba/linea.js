@@ -32,7 +32,7 @@ export function crearLineaSimulada({ numero = '5491100000000', falla = null, acu
       documentos.push({ numero: String(destino), archivo, nombre, caption, ts: Date.now() })
     },
     // Simula que alguien le escribe a la línea.
-    entrar(desde, texto) { return receptor({ numero: String(desde), texto: String(texto) }) },
+    entrar(desde, texto, audio) { return receptor({ numero: String(desde), texto: String(texto), ...(audio ? { audio } : {}) }) },
     para(destino) { return enviados.filter((e) => e.numero === String(destino)).map((e) => e.texto) },
     cerrar() {},
   }
@@ -54,7 +54,7 @@ export async function crearLineaBaileys({ dirSesion, envioReal = false, rutaSeco
     log,
       onMensaje: async (entrada) => {
         const numero = wa?.numeroDe(entrada.senderId) || ''
-        try { await receptor({ numero, texto: entrada.texto }) } catch (error) { log(`prueba: error al procesar un entrante: ${error.message}`) }
+        try { await receptor({ numero, texto: entrada.texto, ...(entrada.audio ? { audio: entrada.audio } : {}) }) } catch (error) { log(`prueba: error al procesar un entrante: ${error.message}`) }
       },
     })
   } catch (error) {

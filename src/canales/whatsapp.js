@@ -99,6 +99,8 @@ export async function crearWhatsapp({ dirSesion, onMensaje, log = () => {}, clie
         if (id && vistos.has(id)) continue
         if (id) vistos.add(id)
         if (vistos.size > 500) vistos.delete(vistos.values().next().value)
+        const nota = adjuntos && (mensaje.message?.ephemeralMessage?.message || mensaje.message)?.audioMessage
+        if (nota) entrada.audio = { segundos: Number(nota.seconds) || 0, bytes: Number(nota.fileLength) || 0, tipo: String(nota.mimetype || 'audio/ogg'), bajar: () => baileys.downloadMediaMessage(mensaje, 'buffer', {}) }
         await onMensaje(entrada)
       }
     })

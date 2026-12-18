@@ -8,7 +8,7 @@ import readline from 'node:readline'
 import { crearAlmacen } from './almacen.js'
 import { crearMotor } from './motor.js'
 import { crearLineaSimulada, crearLineaBaileys } from './linea.js'
-import { crearCharla } from './charla.js'
+import { crearCharla, crearTranscriptor } from './charla.js'
 import { iniciarServidorPrueba } from './servidor.js'
 
 const env = process.env
@@ -41,7 +41,8 @@ if (tipoLinea === 'simulada') config.pausaMs = [0, 0]
 const charla = env.PRUEBA_IA_URL && env.PRUEBA_IA_CLAVE
   ? crearCharla({ url: env.PRUEBA_IA_URL, clave: env.PRUEBA_IA_CLAVE, ...(env.PRUEBA_IA_MODELO ? { modelo: env.PRUEBA_IA_MODELO } : {}) })
   : null
-const motor = crearMotor({ almacen: crearAlmacen(path.join(dirDatos, 'prueba.json')), linea, config, log, charla })
+const transcribir = charla ? crearTranscriptor({ url: env.PRUEBA_IA_URL, clave: env.PRUEBA_IA_CLAVE, ...(env.PRUEBA_IA_MODELO_AUDIO ? { modelo: env.PRUEBA_IA_MODELO_AUDIO } : {}) }) : null
+const motor = crearMotor({ almacen: crearAlmacen(path.join(dirDatos, 'prueba.json')), linea, config, log, charla, transcribir })
 linea.alRecibir((m) => motor.recibir(m))
 
 const servidor = await iniciarServidorPrueba({ motor, linea, puerto, urlPublica: env.PRUEBA_URL_PUBLICA, dirDatos, claveAdmin, claveAlta: env.PRUEBA_ALTA_CLAVE || '', permitirSimular: env.PRUEBA_PERMITIR_SIMULAR === 'true', log: console })

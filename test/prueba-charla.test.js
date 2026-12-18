@@ -12,12 +12,12 @@ const MIN = 60_000
 const DIA = 1440 * MIN
 
 // guion: por cada mensaje de la persona, una función ({ejecutar, historial, sistema}) => texto
-function armar({ guion = [], config = {}, linea = {}, desde = '2026-12-07T12:00:00-03:00', charla } = {}) {
+function armar({ guion = [], config = {}, linea = {}, desde = '2026-12-07T12:00:00-03:00', charla, transcribir } = {}) {
   let t = Date.parse(desde)
   const vistas = []
   const l = crearLineaSimulada(linea)
   const motor = crearMotor({
-    almacen: crearAlmacen(), linea: l, config: { pausaMs: [0, 0], ...config }, ahora: () => t, dormir: async () => {},
+    almacen: crearAlmacen(), linea: l, config: { pausaMs: [0, 0], ...config }, ahora: () => t, dormir: async () => {}, transcribir,
     charla: charla !== undefined ? charla : async (x) => { vistas.push(x); const f = guion.shift(); return f ? f(x) : 'ok' },
   })
   l.alRecibir((m) => motor.recibir(m))
@@ -66,7 +66,7 @@ test('siempre contesta: sin IA, con la IA caída, audio, tope del día y prueba 
   const h = armar({ config: { charlaDia: 2 } })
   await activar(h)
   await h.linea.entrar(LUCAS, '[audio]')
-  assert.match(h.linea.para(LUCAS).at(-1), /Todavía no puedo escuchar audios/)
+  assert.match(h.linea.para(LUCAS).at(-1), /No pude escuchar ese audio/)
   await h.linea.entrar(LUCAS, 'hola')
   assert.equal(h.linea.para(LUCAS).at(-1), 'ok')
   await h.linea.entrar(LUCAS, 'otro')
@@ -226,4 +226,76 @@ test('con charla, la bienvenida arranca por WhatsApp y conectar la IA es opciona
   assert.ok(h.linea.para(LUCAS).every((x) => x.length <= 300))
   const s = armar({ charla: null }); await activar(s)
   assert.match(s.linea.para(LUCAS).join(' '), /me conectás a tu ChatGPT/)
+})
+
+const prepararA = (texto, cuando) => async ({ ejecutar }) => (await ejecutar('preparar_mensaje', { contacto: 'Agus', texto, cuando })).texto
+test('a una hora pedida: se muestra la hora, sale a esa hora una vez y no antes', async () => {
+  const h = armar({ guion: [prepararA('hola', '2026-12-07 15:30'), mandar] }) // son las 12
+  const a = await activar(h)
+  h.motor.sumarContacto(a, { nombre: 'Agus', numero: AGUS })
+  await h.linea.entrar(LUCAS, 'mandale hola a agus a las 15:30')
+  assert.deepEqual(h.linea.para(LUCAS).slice(-3), ['Así le va a llegar a Agus, hoy a las 15:30:', 'Hola, soy Max, el asistente de Lucas. hola', '¿Lo dejo programado? Contestame "sí" o decime qué cambio.'])
+  await h.linea.entrar(LUCAS, 'sí')
+  assert.match(h.linea.para(LUCAS).at(-1), /Listo, le escribo a Agus hoy a las 15:30\./)
+  h.avanzar(200 * MIN); await h.motor.tareasPeriodicas()
+  assert.equal(h.linea.para(AGUS).length, 0)
+  h.avanzar(11 * MIN); await h.motor.tareasPeriodicas(); await h.motor.tareasPeriodicas()
+  assert.equal(h.linea.para(AGUS).length, 1)
+})
+
+test('hora pasada, fuera de horario, mal escrita o después del vencimiento: no arma nada y dice por qué', async () => {
+  for (const [cuando, re] of [['2026-12-07 11:00', /ya pasó/], ['2026-12-07 22:00', /de 9 a 21/], ['a la tarde', /No entendí/], ['2026-12-20 10:00', /ya venció/]]) {
+    const h = armar({ guion: [prepararA('hola', cuando)] })
+    const a = await activar(h)
+    h.motor.sumarContacto(a, { nombre: 'Agus', numero: AGUS })
+    await h.linea.entrar(LUCAS, 'x')
+    assert.match(h.linea.para(LUCAS).slice(3).join(' '), re)
+    assert.doesNotMatch(h.linea.para(LUCAS).join(' '), /Así le va a llegar/)
+  }
+})
+
+test('si la línea estuvo caída y pasó mucho de la hora, no sale tarde: avisa', async () => {
+  const h = armar({ guion: [prepararA('en camino', '2026-12-07 13:00'), mandar] })
+  const a = await activar(h)
+  h.motor.sumarContacto(a, { nombre: 'Agus', numero: AGUS })
+  for (const m of ['x', 'sí']) await h.linea.entrar(LUCAS, m)
+  h.avanzar(5 * 60 * MIN); await h.motor.tareasPeriodicas()
+  assert.equal(h.linea.para(AGUS).length, 0)
+  assert.match(h.linea.para(LUCAS).join(' '), /no salió bien\. No pude mandarlo a su hora/)
+})
+
+const audio = (segundos = 5) => ({ segundos, bytes: 1000, tipo: 'audio/ogg; codecs=opus', bajar: async () => Buffer.from('x') })
+test('audios: el de la persona se atiende, el del contacto le llega en texto, un "no" en audio no manda nada', async () => {
+  const dichos = ['Mandale hola a Agus.', 'No, dejá.', 'Dale, voy']
+  const h = armar({ transcribir: async () => dichos.shift(), guion: [preparar('hola'), mandar, preparar('hola')] })
+  const a = await activar(h)
+  h.motor.sumarContacto(a, { nombre: 'Agus', numero: AGUS })
+  await h.linea.entrar(LUCAS, '[audio]', audio())
+  assert.match(h.vistas[0].historial.at(-1).content, /\[audio\] Mandale hola a Agus\.$/)
+  assert.match(h.linea.para(LUCAS).at(-1), /¿Lo mando\?/)
+  await h.linea.entrar(LUCAS, '[audio]', audio())
+  assert.equal(h.linea.para(AGUS).length, 0)
+  await h.linea.entrar(AGUS, '[audio]', audio())
+  assert.ok(h.linea.para(LUCAS).includes('Agus te mandó un audio: "Dale, voy"'))
+})
+
+test('audios: largos, de desconocidos, sobre el tope o con falla no se transcriben y no queda en silencio', async () => {
+  let n = 0
+  const h = armar({ config: { audiosDia: 1 }, transcribir: async () => { n++; throw new Error('caída') } })
+  await activar(h)
+  await h.linea.entrar(LUCAS, '[audio]', audio(600)); assert.equal(n, 0)
+  await h.linea.entrar('5491177778888', '[audio]', audio()); assert.equal(n, 0)
+  await h.linea.entrar(LUCAS, '[audio]', audio()); assert.equal(n, 1)
+  await h.linea.entrar(LUCAS, '[audio]', audio()); assert.equal(n, 1)
+  assert.equal(h.linea.para(LUCAS).filter((x) => /No pude escuchar ese audio/.test(x)).length, 3)
+})
+
+test('un texto mandado justo después de un audio espera a que el audio se atienda', async () => {
+  let soltar; const espera = new Promise((r) => { soltar = r })
+  const h = armar({ transcribir: async () => { await espera; return 'primero' } })
+  await activar(h)
+  const p = [h.linea.entrar(LUCAS, '[audio]', audio()), h.linea.entrar(LUCAS, 'segundo')]
+  soltar(); await Promise.all(p)
+  assert.match(h.vistas[0].historial.at(-1).content, /primero$/)
+  assert.match(h.vistas[1].historial.at(-1).content, /segundo$/)
 })

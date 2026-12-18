@@ -44,6 +44,9 @@ Variables: `PRUEBA_LINEA` (`simulada` | `baileys`), `PRUEBA_ENVIO_REAL` (`true` 
   por persona y por día. Un mensaje a un contacto sale solo con el sí al borrador mostrado inmediatamente antes (lo controla el código).
 - Fuera de horario (9 a 21 h AR), un mensaje a un contacto aprobado queda en `cuenta.programados` y sale solo a las 9, una vez.
   Se saca de la cola antes de mandar (ante un corte no se repite) y, si falla, se le avisa a la persona. Se cancela por el chat.
+- A una hora pedida: `preparar_mensaje` acepta `cuando` (9 a 21 h, antes del vencimiento). Si la línea estuvo caída y pasaron 3 h, no sale: avisa.
+- Audios: se transcriben (`crearTranscriptor`, `PRUEBA_IA_MODELO_AUDIO`, por defecto gemini-3.1-flash-lite) solo si son de una persona
+  con prueba activa o de sus contactos; hasta 3 min y 20 por día y cuenta. Quedan guardados como texto `[audio] …`, sin el archivo.
 - Entregas: cada mensaje guarda su acuse (`entrega`: fallo, entregado, leido). Sin acuse a los 30 min, se le avisa a la persona.
 - Escribirle a alguien de la prueba: `POST /admin/mensaje` `{ cuenta, partes }` con la clave de admin.
 - Actualizar: rsync del repo (excluyendo `node_modules`, `data`, `.git`, `.env`), `chown -R asistente-prueba`, `pm2 restart asistente-prueba`.
