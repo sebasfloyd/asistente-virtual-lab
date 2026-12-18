@@ -513,7 +513,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
   const notaBorradores = (turno, t) => turno.nuevos.map((b) => `para ${b.nombre}${b.cuando > t ? `, ${cuandoDice(b.cuando, t)}` : ''}: ${comoDato(b.partes.join(' / '))}`).join('; ')
 
   // ---------- agenda (Google Calendar) ----------
-  const conAgenda = (turno) => Boolean(turno.evNuevos.length || turno.agendados.length || turno.evFallas.length || turno.link || turno.desconecto !== undefined)
+  const conAgenda = (turno) => Boolean(turno.evNuevos.length || turno.agendados.length || turno.evFallas.length || turno.link || turno.espera || turno.desconecto !== undefined)
   // Todo lo del turno en una sola respuesta: qué salió, qué se agendó, qué no, y los borradores con una única pregunta.
   function respuestaConAgenda(cu, turno, t) {
     const partes = [...lineasDeEnvio(turno), ...turno.agendados.map((e) => AGENDA.listo({ titulo: e.titulo, cuando: agendas.cuandoEvento(e) })), ...turno.errores.flatMap(partirRespuesta)]
@@ -526,6 +526,10 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
       nota.push(`NO quedó agendado ${comoDato(e.titulo)} (${motivo})`)
     }
     if (turno.desconecto !== undefined) { partes.push(turno.desconecto ? AGENDA.desconectada() : AGENDA.no_estaba()); nota.push('la agenda quedó desconectada') }
+    if (turno.espera) {
+      partes.push(AGENDA[cu.agendaMail ? 'anotado' : 'pedir_mail'](cu.agendaMail))
+      nota.push(cu.agendaMail ? 'ya tiene su mail de Google; falta habilitar la agenda' : 'le pidió su mail de Google para habilitar la agenda')
+    }
     if (turno.link) {
       partes.push(AGENDA[cu.agenda?.reconectar ? 'link_de_nuevo' : 'link'](linkAgenda(cu)))
       nota.push('le mostró el link para conectar la agenda')
@@ -548,7 +552,8 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     return [partes, `(el sistema: ${nota.join('; ')})`]
   }
 
-  async function ejecutarAgenda(cu, turno, nombre, a) {
+  const esperaAgenda = (cu) => Boolean(agendas && c.agendaHabilitadas && !c.agendaHabilitadas.includes(cu.whatsapp) && !agendas.conectada(cu))
+  async function ejecutarAgenda(cu, turno, cuerpo, nombre, a) {
     if (nombre === 'desconectar_agenda') {
       turno.evPrevios = []
       turno.evNuevos = []
@@ -556,7 +561,21 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
       return { texto: 'Hecho. El sistema se lo confirma a la persona: no digas nada más.' }
     }
     if (nombre === 'conectar_agenda' && agendas.conectada(cu)) return { texto: 'Su agenda ya está conectada. Para usar otra cuenta de Google, primero hay que desconectar esta.' }
-    const pedirLink = () => { turno.link = true; return { texto: 'La agenda no está conectada: no se pudo mirar ni agendar nada. El sistema le muestra el link para conectarla. No digas nada más.' } }
+    const pedirLink = () => {
+      // Mientras Google no apruebe la app, cada cuenta se habilita a mano: antes de eso el link no le serviría.
+      if (esperaAgenda(cu)) {
+        const mail = cuerpo.match(/[^\s@<>,;:]+@[^\s@<>,;:]+\.[a-z]{2,}/i)?.[0]
+        if (mail && mail !== cu.agendaMail) {
+          cu.agendaMail = mail.slice(0, 120)
+          guardar()
+          log('agenda_mail', { cuenta: cu.id })
+          reenviarAlAdmin(cu, cu.whatsapp, `quiere conectar su agenda, hay que habilitar ${cu.agendaMail}`, ahora()).catch((e) => log('error_reenvio', { error: e.message }))
+        }
+        turno.espera = true
+        return { texto: 'La agenda todavía no está habilitada para la persona. El sistema le explica cómo sigue. No digas nada más.' }
+      }
+      turno.link = true; return { texto: 'La agenda no está conectada: no se pudo mirar ni agendar nada. El sistema le muestra el link para conectarla. No digas nada más.' }
+    }
     if (!agendas.conectada(cu)) return pedirLink()
     try {
       if (nombre === 'agendar') return { texto: await agendas.preparar(cu, turno, a) }
@@ -633,7 +652,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
         return { texto: 'Descartados. No se mandó nada.' }
       }
       if (nombre === 'cancelar_programados') return { texto: cancelarProgramados(cu, a.contacto).texto }
-      if (agendas && ['conectar_agenda', 'ver_agenda', 'horarios_libres', 'agendar', 'desconectar_agenda'].includes(nombre)) return await ejecutarAgenda(cu, turno, nombre, a)
+      if (agendas && ['conectar_agenda', 'ver_agenda', 'horarios_libres', 'agendar', 'desconectar_agenda'].includes(nombre)) return await ejecutarAgenda(cu, turno, cuerpo, nombre, a)
       if (nombre === 'sumar_contacto') turno.sumo = true
       const f = { sumar_contacto: sumarContacto, quitar_contacto: quitarContacto, ver_respuestas: verRespuestas, mi_negocio: negocio }[nombre]
       if (!f) return { texto: 'Esa herramienta no existe.' }
@@ -660,6 +679,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
 
   function sistemaCharla(cu, t, previos, evPrevios = []) {
     const ag = agendas?.paraSistema(cu, t, evPrevios)
+    const espera = esperaAgenda(cu) ? ['- Google Calendar: todavía sin habilitar para esta persona. Si pide algo de agenda o te pasa su mail de Google, usá conectar_agenda: el sistema le contesta.'] : []
     const contactos = cu.contactos.map((x) => {
       const ms = cu.mensajes.filter((m) => m.numero === x.numero)
       const sal = ms.findLast((m) => m.dir === 'out')
@@ -688,7 +708,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
       `Contactos (${cu.contactos.length} de ${c.maxContactos}):`,
       ...(contactos.length ? contactos : ['- ninguno todavía']),
       previos.length ? `Borradores que la persona ya vio y esperan su sí: ${previos.map((b) => `para ${b.nombre}${b.cuando > t ? `, ${cuandoDice(b.cuando, t)}` : ''}: ${comoDato(b.partes.join(' / '))}`).join('; ')}` : 'No hay borradores pendientes.',
-      ...(ag ? ag.estado : []),
+      ...(ag && !espera.length ? ag.estado : espera),
       cu.programados?.length ? `Programados, todavía sin mandar (se cancelan con cancelar_programados; para cambiar uno, cancelalo y preparalo de nuevo): ${cu.programados.map((p) => `para ${p.nombre}, ${fechaAR(p.cuando)}: ${comoDato(p.partes.join(' / '))}`).join('; ')}` : '',
       resumenNegocio(cu) ? `Su negocio: ${comoDato(resumenNegocio(cu))}. No inventes precios.` : '',
       `Quedan ${diasRestantes(cu, t)} días de prueba (vence el ${fechaAR(cu.venceEn)}). Después sigue por ${c.precioMensual} con su propia línea.`,

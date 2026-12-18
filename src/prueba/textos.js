@@ -81,6 +81,9 @@ export const CHARLA = {
 const entre = (t) => `"${t}"`
 const varios = (l) => l.map(entre).join(' y ')
 export const AGENDA = {
+  // Mientras la app de Google esté en prueba, cada cuenta se carga a mano antes de pasarle el link.
+  pedir_mail: () => 'Para ver tu agenda primero te la tenemos que habilitar. Pasame el mail de Google que usás para tu calendario.',
+  anotado: (mail) => `Listo, anoté ${mail}. Cuando esté habilitado te paso por acá el link para conectarlo.`,
   link: (link) => `Para eso necesito ver tu Google Calendar. Conectalo acá, es un minuto: ${link}`,
   link_de_nuevo: (link) => `Google me cortó el acceso a tu agenda. Conectala de nuevo acá: ${link}`,
   conectada: () => ['Listo, ya puedo ver tu agenda. Preguntame qué tenés mañana o pedime que te busque un horario libre.'],

@@ -36,6 +36,8 @@ const puerto = Number(env.PRUEBA_PUERTO || 8820)
 const config = { urlBase: env.PRUEBA_URL_PUBLICA || `http://localhost:${puerto}`, textos_aprobados: env.PRUEBA_TEXTOS_APROBADOS !== 'false', misiones: env.PRUEBA_MISIONES === 'true', adminWhatsapp: env.PRUEBA_ADMIN_WHATSAPP || '' }
 if (env.PRUEBA_TOPE_LINEA) config.topeLineaDia = Number(env.PRUEBA_TOPE_LINEA)
 if (env.PRUEBA_TOPE_USUARIO) config.topeUsuarioDia = Number(env.PRUEBA_TOPE_USUARIO)
+// Agenda: solo para estos WhatsApp (separados por coma). Sin la variable, para todos.
+if (env.PRUEBA_AGENDA_HABILITADAS !== undefined) config.agendaHabilitadas = env.PRUEBA_AGENDA_HABILITADAS.split(',').map((x) => x.trim()).filter(Boolean)
 if (tipoLinea === 'simulada') config.pausaMs = [0, 0]
 
 // Charla por WhatsApp: sin PRUEBA_IA_URL y PRUEBA_IA_CLAVE el asistente contesta igual, con un texto fijo.

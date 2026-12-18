@@ -59,6 +59,8 @@ WhatsApp (el conector MCP no la usa). Código: `agenda.js` (Google y cifrado) y 
 
 - Se prende solo con `PRUEBA_GOOGLE_ID`, `PRUEBA_GOOGLE_SECRETO` y `PRUEBA_AGENDA_CLAVE` (`openssl rand -base64 32`), y con la charla
   con IA. Sin eso, todo queda como antes. Si la clave está mal, arranca igual y registra `agenda_apagada`.
+- Mientras la app de Google esté en modo prueba, cada persona se habilita a mano: cuando pasa su mail (`agendaMail`, aviso al admin), se
+  carga en Google Cloud > Público > Usuarios de prueba, se suma su WhatsApp a `PRUEBA_AGENDA_HABILITADAS` y se reinicia.
 - En Google Cloud: API de Google Calendar habilitada, cliente OAuth de tipo "Aplicación web", URI de redireccionamiento
   `https://prueba.ruptiveai.com/agenda/google/vuelta` (sale de `PRUEBA_URL_PUBLICA`) y en la pantalla de consentimiento solo
   `calendar.freebusy` y `calendar.events.owned`. Para abrirla al público, revisar antes ahí mismo si Google pide verificar la app.
