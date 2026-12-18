@@ -9,6 +9,7 @@ import { crearAlmacen } from './almacen.js'
 import { crearMotor } from './motor.js'
 import { crearLineaSimulada, crearLineaBaileys } from './linea.js'
 import { crearCharla, crearTranscriptor } from './charla.js'
+import { crearAgenda } from './agenda.js'
 import { iniciarServidorPrueba } from './servidor.js'
 
 const env = process.env
@@ -42,11 +43,18 @@ const charla = env.PRUEBA_IA_URL && env.PRUEBA_IA_CLAVE
   ? crearCharla({ url: env.PRUEBA_IA_URL, clave: env.PRUEBA_IA_CLAVE, ...(env.PRUEBA_IA_MODELO ? { modelo: env.PRUEBA_IA_MODELO } : {}) })
   : null
 const transcribir = charla ? crearTranscriptor({ url: env.PRUEBA_IA_URL, clave: env.PRUEBA_IA_CLAVE, ...(env.PRUEBA_IA_MODELO_AUDIO ? { modelo: env.PRUEBA_IA_MODELO_AUDIO } : {}) }) : null
-const motor = crearMotor({ almacen: crearAlmacen(path.join(dirDatos, 'prueba.json')), linea, config, log, charla, transcribir })
+// Agenda (Google Calendar): se prende solo con las tres variables y con la charla. Mal configurada no frena la prueba: queda apagada.
+let agenda = null
+if (charla && env.PRUEBA_GOOGLE_ID && env.PRUEBA_GOOGLE_SECRETO && env.PRUEBA_AGENDA_CLAVE) {
+  try {
+    agenda = crearAgenda({ id: env.PRUEBA_GOOGLE_ID, secreto: env.PRUEBA_GOOGLE_SECRETO, clave: env.PRUEBA_AGENDA_CLAVE, urlVuelta: `${config.urlBase.replace(/\/$/, '')}/agenda/google/vuelta` })
+  } catch (e) { log('agenda_apagada', { error: e.message }) }
+}
+const motor = crearMotor({ almacen: crearAlmacen(path.join(dirDatos, 'prueba.json')), linea, config, log, charla, transcribir, agenda })
 linea.alRecibir((m) => motor.recibir(m))
 
 const servidor = await iniciarServidorPrueba({ motor, linea, puerto, urlPublica: env.PRUEBA_URL_PUBLICA, dirDatos, claveAdmin, claveAlta: env.PRUEBA_ALTA_CLAVE || '', permitirSimular: env.PRUEBA_PERMITIR_SIMULAR === 'true', log: console })
-console.log(`Prueba gratis: MCP en ${servidor.url} · línea ${tipoLinea}${config.textos_aprobados ? ' · textos aprobados' : ' · textos APAGADOS (ayuda y toques no salen)'}${config.misiones ? ' · misiones prendidas' : ''}${charla ? ' · charla con IA' : ' · charla SIN IA'}${config.adminWhatsapp ? ` · bandeja → ${config.adminWhatsapp}` : ' · bandeja: solo se guarda'}${tipoLinea === 'baileys' ? (env.PRUEBA_ENVIO_REAL === 'true' ? ' (envío REAL)' : ' (modo seco)') : ''} · datos en ${dirDatos}`)
+console.log(`Prueba gratis: MCP en ${servidor.url} · línea ${tipoLinea}${config.textos_aprobados ? ' · textos aprobados' : ' · textos APAGADOS (ayuda y toques no salen)'}${config.misiones ? ' · misiones prendidas' : ''}${charla ? ' · charla con IA' : ' · charla SIN IA'}${agenda ? ' · agenda de Google' : ''}${config.adminWhatsapp ? ` · bandeja → ${config.adminWhatsapp}` : ' · bandeja: solo se guarda'}${tipoLinea === 'baileys' ? (env.PRUEBA_ENVIO_REAL === 'true' ? ' (envío REAL)' : ' (modo seco)') : ''} · datos en ${dirDatos}`)
 
 const cron = setInterval(() => motor.tareasPeriodicas().then((h) => h.length && log('cron', { hechos: h.length })).catch((e) => log('cron_error', { e: e.message })), 30_000)
 cron.unref()

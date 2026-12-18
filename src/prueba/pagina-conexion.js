@@ -9,6 +9,9 @@ export const CSP_CONEXION = "default-src 'none'; script-src 'self'; style-src 'u
 // Ingreso: los formularios vuelven al cliente OAuth (302 a chatgpt.com, claude.ai o loopback), por eso form-action abre https.
 export const CSP_INGRESO = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self' https: http://localhost:* http://127.0.0.1:*; frame-ancestors 'none'"
 
+// Agenda: el botón es un formulario que termina en Google.
+export const CSP_AGENDA = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self' https://accounts.google.com; frame-ancestors 'none'"
+
 const PASOS = {
   chatgpt: {
     nombre: 'ChatGPT',
@@ -190,6 +193,42 @@ ${boton('Crear y conectar', 'Creando tu asistente…')}
 // Avisos y errores (pedido vencido, demasiados intentos, link inválido).
 export function paginaAviso(texto, { titulo = 'Algo no salió', ayuda = '' } = {}) {
   return pantalla({ titulo, h1: esc(titulo), sub: esc(texto), cuerpo: ayuda ? `<p class="ayuda">${esc(ayuda)}</p>` : '' })
+}
+
+// ---------------------------------------------------------------- agenda (/agenda/<token>, el link lo manda el asistente)
+
+const ESTILO_LINK = 'display:flex;text-decoration:none;margin-top:22px'
+export function paginaAgenda({ vista, token }) {
+  const A = esc(vista.asistente)
+  const sacar = `<p class="ayuda"><b>Cómo se saca:</b> escribile a ${A} "desconectá mi agenda", o hacelo desde myaccount.google.com/connections. Cuando termina la prueba se corta solo.</p>`
+  if (vista.conectada) return pantalla({ titulo: 'Tu agenda', h1: 'Tu agenda ya está conectada', sub: `Volvé a WhatsApp y pedile a ${A} que te busque un horario libre.`, cuerpo: sacar })
+  return pantalla({
+    titulo: 'Conectá tu agenda',
+    paso: 'Google Calendar',
+    h1: `Hola ${esc(vista.nombre)}, conectá tu agenda con ${A}`,
+    sub: `Así te dice qué tenés, busca horarios libres y agenda lo que le confirmes.`,
+    cuerpo: `<div class="permisos"><b>Google te va a pedir dos permisos. Dejá marcados los dos:</b><ul>
+<li>Ver qué horarios tenés ocupados, para buscar los libres.</li>
+<li>Ver y crear eventos en tus calendarios, para contarte qué tenés y agendar.</li></ul></div>
+<div class="permisos"><b>Para que sepas</b><ul>
+<li>Google también nombra cambiar y borrar eventos: ${A} no hace ninguna de las dos.</li>
+<li>No agenda nada sin tu sí, no invita a nadie y no les cuenta a tus contactos qué tenés.</li>
+<li>Para contestarte, los eventos que le pidas ver pasan por la IA que usa ${A}.</li></ul></div>
+<form method="post" action="/agenda/${esc(encodeURIComponent(token))}/permiso">${boton('Continuar con Google', 'Abriendo Google…')}</form>
+${sacar}`,
+  })
+}
+
+const VUELTAS = {
+  cancelado: ['No conectaste nada', 'Cancelaste el permiso de Google, así que tu agenda sigue sin conectar.'],
+  permisos: ['Faltó un permiso', 'Para funcionar hacen falta los dos permisos. No guardamos nada: probá de nuevo y dejá marcadas las dos casillas.'],
+  fallo: ['No se pudo conectar', 'Google no completó el permiso. No guardamos nada.'],
+  vencido: ['Empecemos de nuevo', 'Este permiso venció o se abrió en otro navegador. Abrí otra vez el link que te mandaron por WhatsApp y hacé todo ahí.'],
+}
+export function paginaVueltaAgenda({ ok, motivo, vista }) {
+  if (ok) return pantalla({ titulo: 'Agenda conectada', h1: 'Listo, tu agenda quedó conectada', sub: `Volvé a WhatsApp y preguntale a ${esc(vista.asistente)} qué tenés mañana.`, cuerpo: '' })
+  const [titulo, texto] = VUELTAS[motivo] || VUELTAS.fallo
+  return pantalla({ titulo, h1: esc(titulo), sub: esc(texto), cuerpo: vista ? `<a class="btn" style="${ESTILO_LINK}" href="/agenda/${esc(encodeURIComponent(vista.token))}">Probar de nuevo</a>` : '' })
 }
 
 // ---------------------------------------------------------------- conexión guiada (/conectar/<token>)
