@@ -299,3 +299,35 @@ test('un texto mandado justo después de un audio espera a que el audio se atien
   assert.match(h.vistas[0].historial.at(-1).content, /primero$/)
   assert.match(h.vistas[1].historial.at(-1).content, /segundo$/)
 })
+
+test('"sí, y mandale también a…": sale el que vio y el nuevo se muestra antes de salir', async () => {
+  const OTRO = '5491177778888'
+  const h = armar({ guion: [preparar('primero'), async (x) => { await preparar('segundo', 'Beto')(x); await mandar(x); return '' }, mandar] })
+  const a = await activar(h)
+  h.motor.sumarContacto(a, { nombre: 'Agus', numero: AGUS })
+  h.motor.sumarContacto(a, { nombre: 'Beto', numero: OTRO })
+  await h.linea.entrar(LUCAS, 'escribile a agus')
+  const n = h.linea.para(LUCAS).length
+  await h.linea.entrar(LUCAS, 'sí, y mandale también a beto')
+  assert.equal(h.linea.para(AGUS).length, 1)
+  assert.equal(h.linea.para(OTRO).length, 0)
+  assert.deepEqual(h.linea.para(LUCAS).slice(n), ['Listo, le escribí a Agus. Cuando conteste, te aviso acá.', 'Así le va a llegar a Beto:', 'Hola, soy Max, el asistente de Lucas. segundo', '¿Lo mando? Contestame "sí" o decime qué cambio.'])
+  await h.linea.entrar(LUCAS, 'sí')
+  assert.equal(h.linea.para(OTRO).length, 1)
+  assert.equal(h.linea.para(AGUS).length, 1)
+})
+
+test('si el borrador no le llegó a la persona, un sí lo muestra de nuevo y no manda', async () => {
+  const h = armar({ guion: [preparar('hola'), mandar, mandar] })
+  const a = await activar(h)
+  h.motor.sumarContacto(a, { nombre: 'Agus', numero: AGUS })
+  const original = h.linea.enviar
+  h.linea.enviar = async () => { throw new Error('sin conexión') }
+  await h.linea.entrar(LUCAS, 'escribile a agus')
+  h.linea.enviar = original
+  await h.linea.entrar(LUCAS, 'sí')
+  assert.equal(h.linea.para(AGUS).length, 0)
+  assert.equal(h.linea.para(LUCAS).at(-1), '¿Lo mando? Contestame "sí" o decime qué cambio.')
+  await h.linea.entrar(LUCAS, 'sí')
+  assert.equal(h.linea.para(AGUS).length, 1)
+})

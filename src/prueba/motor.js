@@ -464,21 +464,34 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
       if (!turno.nuevos.length && !turno.enviados.length && !turno.errores.length) return contestar(cu, CHARLA.sin_ia(cu, linkConexion(cu)))
     }
     log('charla', { cuenta: cu.id, borradores: turno.nuevos.length, enviados: turno.enviados.length })
-    if (turno.programados.length) return contestar(cu, [...(turno.enviados.length ? [CHARLA.enviado(turno.enviados.join(' y a '))] : []), ...[...new Set(turno.programados.map((p) => p.cuando))].map((q) => CHARLA.programado(turno.programados.filter((p) => p.cuando === q).map((p) => p.nombre).join(' y a '), q)), ...turno.errores.flatMap(partirRespuesta)], `(el sistema confirmó que queda programado: ${turno.programados.map((p) => `${p.nombre}, ${p.cuando}`).join('; ')})`)
-    if (turno.enviados.length) return contestar(cu, [CHARLA.enviado(turno.enviados.join(' y a ')), ...turno.errores.flatMap(partirRespuesta)], '(el sistema confirmó el envío)')
-    // Lo que importa (qué se va a mandar y qué salió) lo escribe el sistema, no la IA.
-    const partes = []
-    partes.push(...turno.errores.flatMap(partirRespuesta))
+    // Lo que importa (qué salió y qué se va a mandar) lo escribe el sistema, no la IA.
+    // Si en el mismo turno salió un mensaje y quedó otro armado, se cuentan los dos: nada sale sin que lo haya visto.
+    const partes = [...lineasDeEnvio(turno), ...turno.errores.flatMap(partirRespuesta)]
+    const notas = []
+    if (turno.programados.length) notas.push(`(el sistema confirmó que queda programado: ${turno.programados.map((p) => `${p.nombre}, ${p.cuando}`).join('; ')})`)
+    else if (turno.enviados.length) notas.push('(el sistema confirmó el envío)')
     if (turno.nuevos.length) {
       const conHora = turno.nuevos.some((b) => b.cuando > t)
-      for (const b of turno.nuevos) partes.push(CHARLA.borrador(b.nombre, b.cuando > t ? cuandoDice(b.cuando, t) : conHora ? (enHorario(t) ? 'ahora' : cuandoDice(proximaApertura(t), t)) : ''), ...b.partes)
+      partes.push(...lineasDeBorradores(turno, t))
       partes.push(conHora ? CHARLA.confirmar_hora(turno.nuevos.length) : enHorario(t) ? CHARLA.confirmar(turno.nuevos.length) : CHARLA.confirmar_programado(turno.nuevos.length, cuandoDice(proximaApertura(t), t)))
-      return contestar(cu, partes, `(el sistema le mostró el borrador ${turno.nuevos.map((b) => `para ${b.nombre}${b.cuando > t ? `, ${cuandoDice(b.cuando, t)}` : ''}: ${comoDato(b.partes.join(' / '))}`).join('; ')} y preguntó si lo manda)`)
+      notas.push(`(el sistema le mostró el borrador ${notaBorradores(turno, t)} y preguntó si lo manda)`)
+      const llego = await contestar(cu, partes, notas.join(' '))
+      // Si el borrador no llegó, la persona no lo vio: un sí después lo muestra de nuevo.
+      if (!llego) for (const b of turno.nuevos) if (borradores.has(b.id)) borradores.get(b.id).turno = 0
+      return llego
     }
+    if (notas.length) return contestar(cu, partes, notas.join(' '))
     if (!partes.length && turno.descarto) partes.push(...CHARLA.descartado())
     if (!partes.length) partes.push(...partirRespuesta(texto))
     return contestar(cu, partes.length ? partes : CHARLA.no_entendi())
   }
+
+  const lineasDeEnvio = (turno) => [...(turno.enviados.length ? [CHARLA.enviado(turno.enviados.join(' y a '))] : []), ...[...new Set(turno.programados.map((p) => p.cuando))].map((q) => CHARLA.programado(turno.programados.filter((p) => p.cuando === q).map((p) => p.nombre).join(' y a '), q))]
+  function lineasDeBorradores(turno, t) {
+    const conHora = turno.nuevos.some((b) => b.cuando > t)
+    return turno.nuevos.flatMap((b) => [CHARLA.borrador(b.nombre, b.cuando > t ? cuandoDice(b.cuando, t) : conHora ? (enHorario(t) ? 'ahora' : cuandoDice(proximaApertura(t), t)) : ''), ...b.partes])
+  }
+  const notaBorradores = (turno, t) => turno.nuevos.map((b) => `para ${b.nombre}${b.cuando > t ? `, ${cuandoDice(b.cuando, t)}` : ''}: ${comoDato(b.partes.join(' / '))}`).join('; ')
 
   function reparoCharla(turno, texto) {
     const x = plegar(texto)
