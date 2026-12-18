@@ -167,20 +167,28 @@ test('tope de 20 mensajes por día por usuario y tope global de la línea', asyn
   assert.match(g.motor.estado(x).texto, /Línea de prueba hoy: 6 de 6/)
 })
 
-test('horario 9 a 21 h AR para contactos; al propio usuario siempre', async () => {
+test('fuera de 9 a 21 h AR un mensaje a un contacto queda programado; al propio usuario siempre', async () => {
   const h = armar()
   const a = await activar(h, 'Lucas', 'Max', LUCAS)
   h.motor.sumarContacto(a, { nombre: 'Martín', numero: MARTIN })
   h.reloj.fijar('2026-12-07T21:00:00-03:00')
-  rechaza(() => h.motor.preparar(a, { para: 'Martín', texto: 'hola' }), /Fuera de horario/)
+  const n = h.motor.preparar(a, { para: 'Martín', texto: 'de noche' })
+  assert.match(n.texto, /queda programado para mañana a las 9/)
+  assert.match((await h.motor.enviar(a, { borrador_id: n.borrador_id })).texto, /Todavía no se envió/)
+  assert.equal(h.linea.para(MARTIN).length, 0)
   await mandar(h, a, 'yo', 'acordate de llamar a Martín')
   h.reloj.fijar('2026-12-08T08:59:00-03:00')
-  rechaza(() => h.motor.preparar(a, { para: 'Martín', texto: 'hola' }), /Fuera de horario/)
-  // borrador armado en horario que se quiere mandar fuera de horario: se frena al enviar
+  await h.motor.tareasPeriodicas()
+  assert.equal(h.linea.para(MARTIN).length, 0, 'un minuto antes no sale')
+  h.reloj.fijar('2026-12-08T09:00:00-03:00')
+  await h.motor.tareasPeriodicas(); await h.motor.tareasPeriodicas()
+  assert.equal(h.linea.para(MARTIN).length, 1, 'sale una sola vez')
+  // borrador armado en horario y aprobado fuera de horario: también queda programado
   h.reloj.fijar('2026-12-08T20:55:00-03:00')
   const b = h.motor.preparar(a, { para: 'Martín', texto: 'hola' })
   h.reloj.fijar('2026-12-08T21:01:00-03:00')
-  await rechazaAsync(h.motor.enviar(a, { borrador_id: b.borrador_id }), /Fuera de horario/)
+  await h.motor.enviar(a, { borrador_id: b.borrador_id })
+  assert.equal(h.linea.para(MARTIN).length, 1)
   h.reloj.fijar('2026-12-09T09:00:00-03:00')
   await mandar(h, a, 'Martín', 'buen día')
 })

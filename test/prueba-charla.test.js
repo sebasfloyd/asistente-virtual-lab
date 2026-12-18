@@ -99,8 +99,6 @@ test('entregas: se ven en la charla y, si no llega en 30 min, avisa una vez', as
   assert.match(h.motor.verRespuestas(a, { contacto: 'Agus' }).texto, /sin confirmación de entrega/)
   h.avanzar(31 * MIN)
   const tipos = async () => (await h.motor.tareasPeriodicas()).map((x) => x.tipo)
-  await tipos() // primero sale la ayuda para conectar; el aviso espera su turno
-  h.avanzar(3 * MIN)
   assert.ok((await tipos()).includes('sin_entregar'))
   assert.match(h.linea.para(LUCAS).at(-1), /todavía no le llegó/)
   h.avanzar(31 * MIN)
@@ -176,4 +174,56 @@ test('la presentación no sale dos veces aunque la IA la escriba', async () => {
   h.motor.sumarContacto(a, { nombre: 'Agus', numero: AGUS })
   const r = h.motor.preparar(a, { para: 'Agus', texto: 'Hola, soy Max, el asistente de Lucas. Nos vemos' })
   assert.deepEqual(r.partes, ['Hola, soy Max, el asistente de Lucas. Nos vemos'])
+})
+
+const NOCHE = '2026-12-07T22:55:00-03:00'
+test('de noche: borrador, sí, queda programado y sale solo a las 9 una vez', async () => {
+  const h = armar({ desde: NOCHE, config: { misiones: true }, guion: [preparar('hola'), mandar] })
+  const a = await activar(h)
+  h.motor.sumarContacto(a, { nombre: 'Agus', numero: AGUS })
+  await h.linea.entrar(LUCAS, 'mandale hola a agus')
+  assert.match(h.linea.para(LUCAS).at(-1), /¿Lo mando mañana a las 9\?/)
+  await h.linea.entrar(LUCAS, 'sí')
+  assert.equal(h.linea.para(LUCAS).at(-1), 'Listo, le escribo a Agus mañana a las 9. Si cambiás de idea, decime y no lo mando.')
+  await h.motor.tareasPeriodicas()
+  assert.equal(h.linea.para(AGUS).length, 0)
+  h.avanzar(10 * 60 * MIN + 6 * MIN)
+  await Promise.all([h.motor.tareasPeriodicas(), h.motor.tareasPeriodicas()])
+  await h.motor.tareasPeriodicas()
+  assert.deepEqual(h.linea.para(AGUS), ['Hola, soy Max, el asistente de Lucas. hola'])
+  assert.equal(h.linea.para(LUCAS).filter((x) => /Ya le mandé a Agus|Listo, salió/.test(x)).length, 1, 'un solo aviso')
+})
+
+test('un programado se cancela por el chat o al quitar el contacto, y no sale', async () => {
+  for (const cancelar of [async (h) => h.linea.entrar(LUCAS, 'no le mandes nada a agus'), async (h, a) => h.motor.quitarContacto(a, { contacto: 'Agus' })]) {
+    const h = armar({ desde: NOCHE, guion: [preparar('hola'), mandar, async ({ ejecutar }) => (await ejecutar('cancelar_programados', { contacto: 'Agus' })).texto] })
+    const a = await activar(h)
+    h.motor.sumarContacto(a, { nombre: 'Agus', numero: AGUS })
+    for (const m of ['mandale hola a agus', 'sí']) await h.linea.entrar(LUCAS, m)
+    await cancelar(h, a)
+    h.avanzar(10 * 60 * MIN + 6 * MIN)
+    await h.motor.tareasPeriodicas()
+    assert.equal(h.linea.para(AGUS).length, 0)
+  }
+})
+
+test('si el programado falla a la mañana, se le avisa a la persona y no se reintenta solo', async () => {
+  const h = armar({ desde: NOCHE, guion: [preparar('hola'), mandar] })
+  const a = await activar(h)
+  h.motor.sumarContacto(a, { nombre: 'Agus', numero: AGUS })
+  for (const m of ['mandale hola a agus', 'sí']) await h.linea.entrar(LUCAS, m)
+  h.linea.existe = async (n) => n !== AGUS
+  h.avanzar(10 * 60 * MIN + 6 * MIN)
+  await h.motor.tareasPeriodicas(); await h.motor.tareasPeriodicas()
+  assert.equal(h.linea.para(AGUS).length, 0)
+  assert.match(h.linea.para(LUCAS).join(' '), /programado para Agus no salió bien\. El número de Agus .* no tiene WhatsApp/)
+})
+
+test('con charla, la bienvenida arranca por WhatsApp y conectar la IA es opcional; sin charla sigue la anterior', async () => {
+  const h = armar(); await activar(h)
+  const b = h.linea.para(LUCAS).join(' | ')
+  assert.match(b, /pasame el nombre y el número/); assert.match(b, /Si preferís, también me podés usar desde ChatGPT/)
+  assert.ok(h.linea.para(LUCAS).every((x) => x.length <= 300))
+  const s = armar({ charla: null }); await activar(s)
+  assert.match(s.linea.para(LUCAS).join(' '), /me conectás a tu ChatGPT/)
 })

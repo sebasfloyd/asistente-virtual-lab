@@ -5,6 +5,7 @@ export const HERRAMIENTAS_CHARLA = [
   ['preparar_mensaje', 'Arma el borrador de un WhatsApp para UN contacto. No envía: el sistema le muestra el borrador a la persona y le pregunta si lo manda. Un renglón por WhatsApp (máximo 300 caracteres cada uno, 5 renglones). No saludes presentándote: la presentación la agrega el sistema.', { contacto: 'Nombre del contacto, como figura en la lista', texto: 'El mensaje para el contacto' }, ['contacto', 'texto']],
   ['enviar_borradores', 'Manda los borradores que la persona ya vio. Usala solo si su último mensaje los aprueba ("sí", "dale", "mandalo").', {}, []],
   ['descartar_borradores', 'Descarta los borradores pendientes cuando la persona dice que no los quiere mandar.', {}, []],
+  ['cancelar_programados', 'Cancela mensajes que quedaron programados para la mañana. Sin contacto, cancela todos.', { contacto: 'Nombre del contacto (opcional)' }, []],
   ['sumar_contacto', 'Suma un contacto. Necesita nombre y número con característica, dados por la persona.', { nombre: 'Nombre', numero: 'Número con característica' }, ['nombre', 'numero']],
   ['quitar_contacto', 'Saca a un contacto de la lista.', { contacto: 'Nombre del contacto' }, ['contacto']],
   ['ver_respuestas', 'Muestra la charla con un contacto, con el estado de entrega de cada mensaje, o las respuestas de todos si no se pasa contacto.', { contacto: 'Nombre del contacto (opcional)' }, []],

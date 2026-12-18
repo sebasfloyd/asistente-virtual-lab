@@ -15,6 +15,11 @@ Todos van solo al WhatsApp de la propia persona. Los toques de días salen una v
 **Bienvenida** (al contestar "hola" o "hola CÓDIGO", al toque)
 1. ¡Hola <Lucas>! Soy <Max>, tu asistente. En 2 minutos me conectás a tu ChatGPT y empiezo a trabajar: <link a la página de conexión>
 
+**Bienvenida con la charla por WhatsApp prendida** (18/12/2026, Seba aprobó el cambio de enfoque; reemplaza a la anterior y a la ayuda para conectar)
+1. ¡Hola <Lucas>! Soy <Max>, tu asistente. Le escribo por WhatsApp a quien me pidas y te aviso cuando contesta.
+2. Empecemos: pasame el nombre y el número de alguien y qué querés que le diga. Antes de mandarlo te lo muestro.
+3. Si preferís, también me podés usar desde ChatGPT, Claude o Grok: <link a la página de conexión>
+
 **Ayuda para conectar** (a los 3 min del link, si todavía no conectó su IA; una vez)
 1. <Lucas>, vi que todavía no me conectaste. Si te trabaste, abrí de nuevo el link y elegí dónde usás la IA: son 4 pasos.
 2. <link>

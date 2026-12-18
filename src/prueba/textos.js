@@ -23,6 +23,13 @@ export const BIENVENIDA = (cu, link) => [
   `¡Hola ${pila(cu.nombre)}! Soy ${cu.asistente}, tu asistente. En 2 minutos me conectás a tu ChatGPT y empiezo a trabajar: ${link}`,
 ]
 
+// Con la charla por WhatsApp prendida se empieza acá mismo; conectar la IA es opcional.
+export const BIENVENIDA_CHARLA = (cu, link) => [
+  `¡Hola ${pila(cu.nombre)}! Soy ${cu.asistente}, tu asistente. Le escribo por WhatsApp a quien me pidas y te aviso cuando contesta.`,
+  'Empecemos: pasame el nombre y el número de alguien y qué querés que le diga. Antes de mandarlo te lo muestro.',
+  `Si preferís, también me podés usar desde ChatGPT, Claude o Grok: ${link}`,
+]
+
 export const AYUDA_CONEXION = (cu, link) => [
   `${pila(cu.nombre)}, vi que todavía no me conectaste. Si te trabaste, abrí de nuevo el link y elegí dónde usás la IA: son 4 pasos.`,
   link,
@@ -30,7 +37,10 @@ export const AYUDA_CONEXION = (cu, link) => [
 ]
 
 export const TOQUES = {
-  dia1: (cu) => [
+  dia1: (cu, { porChat } = {}) => porChat ? [
+    `${pila(cu.nombre)}, una idea para hoy: pedime que le escriba a alguien real de tu trabajo, un cliente o un proveedor.`,
+    'Pasame su nombre, su número y qué le digo. Yo me presento solo y, cuando conteste, te aviso por acá.',
+  ] : [
     `${pila(cu.nombre)}, una idea para hoy: pedile a ${ia(cu)} que le escriba a alguien real de tu trabajo, un cliente o un proveedor.`,
     `Sumalo como contacto, decile qué querés que le diga y yo me presento solo. Cuando conteste, te aviso por acá.`,
   ],
@@ -56,6 +66,9 @@ export const CHARLA = {
   audio: () => ['Todavía no puedo escuchar audios. Escribímelo y lo hago.'],
   adjunto: () => ['Todavía no puedo ver adjuntos. Contame por escrito qué necesitás.'],
   tope: (cu) => [`Por hoy llegamos al máximo de mensajes por acá. Seguimos mañana${cu.conectoEn ? `, o pedímelo desde ${ia(cu)}` : ''}.`],
+  confirmar_programado: (n, cuando) => `A esta hora no le escribo a tus contactos. ¿${n > 1 ? 'Los' : 'Lo'} mando ${cuando}? Contestame "sí" o decime qué cambio.`,
+  programado: (nombres, cuando) => `Listo, le escribo a ${nombres} ${cuando}. Si cambiás de idea, decime y no lo mando.`,
+  salio_programado: (nombre) => `Ya le mandé a ${nombre} el mensaje que dejaste programado. Cuando conteste, te aviso acá.`,
   descartado: () => ['Listo, no mando nada.'],
   cierre_respuesta: () => 'Si querés contestarle, decime acá qué le digo.',
   no_entendi: () => ['No te entendí bien. ¿Me lo decís de otra forma?'],
@@ -118,7 +131,9 @@ export const RUBRO_GENERICO = {
 }
 
 // Misión 1: el primer encargo. Reemplaza a la ayuda de los 3 minutos (por eso, si todavía no conectó, lleva el link).
-export const MISION_1 = (cu, { frase, link, conectado }) => conectado
+export const MISION_1 = (cu, { frase, link, conectado, porChat }) => porChat
+  ? [`${pila(cu.nombre)}, una idea para arrancar: "${frase}". Pedímelo así, por acá, con su nombre y número. Elegí a alguien que conteste enseguida.`]
+  : conectado
   ? [`${pila(cu.nombre)}, tu primer encargo: copiale esto a ${ia(cu)}: "${frase}". Elegí a alguien que conteste enseguida.`]
   : [
     `${pila(cu.nombre)}, tu primer encargo: cuando me conectes, copiale esto a tu IA: "${frase}". Elegí a alguien que conteste enseguida.`,
@@ -131,6 +146,6 @@ export const MISION_2_SALIO = (cu, { contacto }) => [`Listo, salió. Cuando ${co
 export const MISION_2_CIERRE = (cu, { contacto }) => `Preguntale a ${ia(cu)} "¿qué me respondió ${contacto}?" o pedile que le conteste.`
 
 // Misión 3: guardar algo en "mi negocio". Tras la primera respuesta o, si nadie contestó, a las 24 h del primer envío.
-export const MISION_3 = (cu, { ejemplo, hubo_respuesta }) => [
-  `${pila(cu.nombre)}, ${hubo_respuesta ? 'un paso más' : 'mientras esperás la respuesta'}: decile a ${ia(cu)} "${ejemplo}". Así escribo con tu voz y sin inventar precios.`,
+export const MISION_3 = (cu, { ejemplo, hubo_respuesta, porChat }) => [
+  `${pila(cu.nombre)}, ${hubo_respuesta ? 'un paso más' : 'mientras esperás la respuesta'}: ${porChat ? 'decime por acá' : `decile a ${ia(cu)}`} "${ejemplo}". Así escribo con tu voz y sin inventar precios.`,
 ]
