@@ -42,7 +42,11 @@ export function marcaDeAdjunto(message) {
   }
   if (m.stickerMessage) return '[sticker]'
   if (m.locationMessage || m.liveLocationMessage) return '[ubicación]'
-  if (m.contactMessage || m.contactsArrayMessage) return '[contacto]'
+  const tarjeta = m.contactMessage || m.contactsArrayMessage?.contacts?.[0]
+  if (tarjeta) {
+    const tel = String(tarjeta.vcard || '').match(/waid=(\d{8,15})/)?.[1]
+    return tel ? `[contacto: ${String(tarjeta.displayName || 'sin nombre').replace(/[[\]\n]/g, ' ').trim().slice(0, 40)}, +${tel}]` : '[contacto]'
+  }
   return ''
 }
 

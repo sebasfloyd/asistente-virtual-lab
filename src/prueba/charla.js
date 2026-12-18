@@ -1,0 +1,67 @@
+// Charla por WhatsApp con la persona de la prueba: le escribe a su asistente y el asistente hace el pedido.
+// Acá vive solo la llamada a la IA (API compatible con OpenAI, por el gateway LiteLLM). Las reglas (confirmación,
+// horario, topes) están en motor.js: la IA no puede saltearlas.
+export const HERRAMIENTAS_CHARLA = [
+  ['preparar_mensaje', 'Arma el borrador de un WhatsApp para UN contacto. No envía: el sistema le muestra el borrador a la persona y le pregunta si lo manda. Un renglón por WhatsApp (máximo 300 caracteres cada uno, 5 renglones). No saludes presentándote: la presentación la agrega el sistema.', { contacto: 'Nombre del contacto, como figura en la lista', texto: 'El mensaje para el contacto' }, ['contacto', 'texto']],
+  ['enviar_borradores', 'Manda los borradores que la persona ya vio. Usala solo si su último mensaje los aprueba ("sí", "dale", "mandalo").', {}, []],
+  ['descartar_borradores', 'Descarta los borradores pendientes cuando la persona dice que no los quiere mandar.', {}, []],
+  ['sumar_contacto', 'Suma un contacto. Necesita nombre y número con característica, dados por la persona.', { nombre: 'Nombre', numero: 'Número con característica' }, ['nombre', 'numero']],
+  ['quitar_contacto', 'Saca a un contacto de la lista.', { contacto: 'Nombre del contacto' }, ['contacto']],
+  ['ver_respuestas', 'Muestra la charla con un contacto, con el estado de entrega de cada mensaje, o las respuestas de todos si no se pasa contacto.', { contacto: 'Nombre del contacto (opcional)' }, []],
+  ['mi_negocio', 'Guarda datos del negocio de la persona. Solo los campos que cambian.', { que_hace: 'Qué hace', precios: 'Precios y servicios', como_hablo: 'Cómo habla con sus clientes' }, []],
+].map(([name, description, campos, required]) => ({
+  type: 'function',
+  function: { name, description, parameters: { type: 'object', properties: Object.fromEntries(Object.entries(campos).map(([k, d]) => [k, { type: 'string', description: d }])), required } },
+}))
+
+export function crearCharla({ url, clave, modelo = 'claude-sonnet-5', pedir = fetch, maxPasos = 6, esperaMs = 30_000, reintentoMs = 400 }) {
+  // Corte de red, 429 o 5xx: se reintenta dos veces (solo genera texto, repetirlo no manda nada).
+  async function completar(messages) {
+    for (let i = 0; ; i++) {
+      try { return await pedirUna(messages) } catch (e) {
+        if (i >= 2 || e.definitivo || e.name === 'TimeoutError') throw e
+        await new Promise((r) => setTimeout(r, reintentoMs * (i + 1)))
+      }
+    }
+  }
+  async function pedirUna(messages) {
+    const r = await pedir(`${String(url).replace(/\/$/, '')}/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${clave}` },
+      body: JSON.stringify({ model: modelo, max_tokens: 1500, messages, tools: HERRAMIENTAS_CHARLA }),
+      signal: AbortSignal.timeout(esperaMs),
+    })
+    if (!r.ok) throw Object.assign(new Error(`IA ${r.status}`), { definitivo: r.status < 500 && r.status !== 429 })
+    const m = (await r.json())?.choices?.[0]?.message
+    if (!m) throw new Error('IA sin respuesta')
+    return m
+  }
+  // ejecutar(nombre, args) devuelve { texto, fin }: con fin=true el motor ya sabe qué contestar y no se pide otra vuelta.
+  return async function responder({ sistema, historial, ejecutar, revisar = () => '' }) {
+    const messages = [{ role: 'system', content: sistema }, ...historial]
+    let corregido = false
+    for (let paso = 0; paso < maxPasos; paso++) {
+      const m = await completar(messages)
+      if (!m.tool_calls?.length) {
+        const texto = String(m.content || '').trim()
+        // La IA dijo que armó o mandó algo sin usar la herramienta: se le pide una vez que lo haga bien.
+        const reparo = revisar(texto)
+        if (!reparo || corregido) return texto
+        corregido = true
+        messages.push({ role: 'assistant', content: texto }, { role: 'user', content: `(Nota del sistema, no es de la persona) ${reparo}` })
+        continue
+      }
+      messages.push({ role: 'assistant', content: m.content || null, tool_calls: m.tool_calls })
+      let fin = false
+      for (const tc of m.tool_calls) {
+        let args = {}
+        try { args = JSON.parse(tc.function.arguments || '{}') } catch {}
+        const res = await ejecutar(tc.function.name, args)
+        fin ||= Boolean(res.fin)
+        messages.push({ role: 'tool', tool_call_id: tc.id, content: res.texto })
+      }
+      if (fin) return ''
+    }
+    return ''
+  }
+}

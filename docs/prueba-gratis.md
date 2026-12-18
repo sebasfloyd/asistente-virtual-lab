@@ -38,6 +38,12 @@ Variables: `PRUEBA_LINEA` (`simulada` | `baileys`), `PRUEBA_ENVIO_REAL` (`true` 
 - Alta desde la web: `POST /api/alta` con `Authorization: Bearer <PRUEBA_ALTA_CLAVE>` y `{ nombre, whatsapp, negocio?, asistente? }`.
 - Verificación: `node deploy/verificar.mjs` en el servidor, con `PRUEBA_PERMITIR_SIMULAR=true` mientras corre
   (`--via http://127.0.0.1:8830` para probar sin DNS). Hace alta, activación simulada, OAuth completo con el SDK y limpia.
+- Charla por WhatsApp (18/12/2026): lo que la persona le escribe a la línea lo contesta su asistente (`src/prueba/charla.js` +
+  `atenderUsuario` en `motor.js`). IA por el gateway LiteLLM con clave propia `asistente-prueba` (tope USD 10/30 días):
+  `PRUEBA_IA_URL`, `PRUEBA_IA_CLAVE`, `PRUEBA_IA_MODELO`. Sin IA o con el tope agotado contesta un texto fijo. Tope: 40 mensajes
+  por persona y por día. Un mensaje a un contacto sale solo con el sí al borrador mostrado inmediatamente antes (lo controla el código).
+- Entregas: cada mensaje guarda su acuse (`entrega`: fallo, entregado, leido). Sin acuse a los 30 min, se le avisa a la persona.
+- Escribirle a alguien de la prueba: `POST /admin/mensaje` `{ cuenta, partes }` con la clave de admin.
 - Actualizar: rsync del repo (excluyendo `node_modules`, `data`, `.git`, `.env`), `chown -R asistente-prueba`, `pm2 restart asistente-prueba`.
 
 ## Decisiones tomadas

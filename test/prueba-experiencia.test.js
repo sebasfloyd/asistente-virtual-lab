@@ -245,7 +245,6 @@ test('bandeja mínima: lo que la persona le escribe a la línea se reenvía al a
 
   const sin = armar()
   await activar(sin, 'Lucas', 'Max', LUCAS)
-  const n = sin.linea.enviados.length
   assert.equal((await sin.linea.entrar(LUCAS, 'hola')).reenviado, false)
-  assert.equal(sin.linea.enviados.length, n, 'sin PRUEBA_ADMIN_WHATSAPP solo se guarda')
+  assert.equal(sin.linea.para(ADMIN).length, 0, 'sin PRUEBA_ADMIN_WHATSAPP no se reenvía a nadie')
 })

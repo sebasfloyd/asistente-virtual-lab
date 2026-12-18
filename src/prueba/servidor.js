@@ -246,6 +246,13 @@ ${img ? `<img src="${img}" alt="QR"><p style="display:block;text-align:center;bo
     if (!permitirSimular || !esAdmin(req)) return res.status(404).json({ error: 'no disponible' })
     res.json(await motor.recibir({ numero: req.body?.numero, texto: req.body?.texto }))
   })
+  // Mensaje del equipo a una persona de la prueba, por su asistente. Queda en su charla, con estado de entrega.
+  app.post('/admin/mensaje', express.json({ limit: '8kb' }), async (req, res) => {
+    if (!esAdmin(req)) return res.status(404).json({ error: 'no existe' })
+    const { cuenta, partes } = req.body || {}
+    if (!Array.isArray(partes) || !partes.length || partes.length > 5 || partes.some((p) => typeof p !== 'string' || !p.trim() || p.length > 300)) return res.status(400).json({ error: 'partes: de 1 a 5 textos de hasta 300 caracteres' })
+    try { return res.json({ ok: await motor.contestar(String(cuenta || ''), partes) }) } catch (e) { return res.status(400).json({ error: e.message }) }
+  })
   app.post('/admin/baja', express.json({ limit: '8kb' }), (req, res) => {
     if (!esAdmin(req)) return res.status(401).json({ error: 'no autorizado' })
     try { res.json({ borradas: motor.bajaPorNumero(req.body?.whatsapp) }) } catch (error) { res.status(400).json({ error: error.message }) }

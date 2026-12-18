@@ -50,6 +50,24 @@ export const TOQUES = {
 
 export const DIAS_TOQUE = { dia1: 1, dia2: 2, dia5: 5, dia6: 6 }
 
+// ---------- Charla por WhatsApp con la persona (18/12): el asistente siempre contesta ----------
+export const CHARLA = {
+  sin_ia: (cu, link) => [`Ahora no puedo tomar tu pedido por acá. Pedímelo desde ${cu.conectoEn ? ia(cu) : `tu IA (se conecta acá: ${link})`} o probá de nuevo en un rato.`],
+  audio: () => ['Todavía no puedo escuchar audios. Escribímelo y lo hago.'],
+  adjunto: () => ['Todavía no puedo ver adjuntos. Contame por escrito qué necesitás.'],
+  tope: (cu) => [`Por hoy llegamos al máximo de mensajes por acá. Seguimos mañana${cu.conectoEn ? `, o pedímelo desde ${ia(cu)}` : ''}.`],
+  descartado: () => ['Listo, no mando nada.'],
+  cierre_respuesta: () => 'Si querés contestarle, decime acá qué le digo.',
+  no_entendi: () => ['No te entendí bien. ¿Me lo decís de otra forma?'],
+  borrador: (contacto) => `Así le va a llegar a ${contacto}:`,
+  confirmar: (n) => (n > 1 ? '¿Los mando? Contestame "sí" o decime qué cambio.' : '¿Lo mando? Contestame "sí" o decime qué cambio.'),
+  enviado: (nombres) => `Listo, le escribí a ${nombres}. Cuando conteste, te aviso acá.`,
+}
+// Un mensaje a un contacto que no se entregó.
+export const SIN_ENTREGAR = (cu, { contacto, fallo }) => [fallo
+  ? `No pude entregarle el mensaje a ${contacto}. Fijate si el número está bien.`
+  : `El mensaje a ${contacto} salió, pero todavía no le llegó. Puede tener el teléfono apagado o sin señal.`]
+
 // ---------- Primeros 10 minutos: tres misiones (nuevo el 8/12, falta el OK de Seba) ----------
 // Salen solo con la bandera misiones (PRUEBA_MISIONES=true). Con la bandera apagada todo queda como antes.
 // Rubro: se detecta por palabras en negocio.que_hace (el campo "negocio" del formulario). El orden importa: gana el

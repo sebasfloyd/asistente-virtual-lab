@@ -100,7 +100,8 @@ test('ruteo de entrantes: usuario, contacto (con aviso) y desconocido', async ()
   const antes = h.linea.enviados.length
 
   assert.equal((await h.linea.entrar(LUCAS, 'Max, recordame lo de Martín')).tipo, 'usuario')
-  assert.equal(h.linea.enviados.length, antes, 'al usuario no se le contesta solo')
+  assert.equal(h.linea.enviados.length, antes + 1, 'al usuario se le contesta siempre, aun sin IA')
+  assert.match(h.linea.para(LUCAS).at(-1), /Ahora no puedo tomar tu pedido por acá/)
   assert.match(h.motor.verRespuestas(a, { contacto: 'yo' }).texto, /← vos: Max, recordame/)
 
   const r = await h.linea.entrar(MARTIN, 'Hola! Sí, el martes me queda bien')

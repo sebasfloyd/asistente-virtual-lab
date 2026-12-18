@@ -5,8 +5,9 @@ import { crearWhatsapp } from '../canales/whatsapp.js'
 import fs from 'node:fs'
 import { anexarJsonl } from '../panel.js'
 
-export function crearLineaSimulada({ numero = '5491100000000', falla = null } = {}) {
+export function crearLineaSimulada({ numero = '5491100000000', falla = null, acusar = true } = {}) {
   let receptor = async () => {}
+  let acuse = () => {}
   const enviados = []
   const documentos = [] // { numero, archivo, nombre, caption }: se registran, no salen
   return {
@@ -17,9 +18,14 @@ export function crearLineaSimulada({ numero = '5491100000000', falla = null } = 
     estado: () => ({ conectado: true, numero, qr: '', envioReal: true }),
     puedeEnviar: () => true,
     alRecibir(fn) { receptor = fn },
+    alEntregar(fn) { acuse = fn },
+    entregar(id, estado = 'entregado') { acuse({ id, estado }) },
     async enviar(destino, texto) {
       if (falla && falla(destino, texto, enviados.length)) throw new Error('falla simulada')
-      enviados.push({ numero: String(destino), texto: String(texto), ts: Date.now() })
+      const id = `sim-${enviados.length + 1}`
+      enviados.push({ id, numero: String(destino), texto: String(texto), ts: Date.now() })
+      if (acusar) acuse({ id, estado: 'entregado' })
+      return id
     },
     async enviarDocumento(destino, { archivo, nombre, caption = '' }) {
       if (falla && falla(destino, caption, enviados.length)) throw new Error('falla simulada')
@@ -36,6 +42,7 @@ export function crearLineaSimulada({ numero = '5491100000000', falla = null } = 
 // Si Baileys no está o falla al arrancar, devuelve una línea "sin conectar" (el servidor sigue andando).
 export async function crearLineaBaileys({ dirSesion, envioReal = false, rutaSeco, log = () => {} }) {
   let receptor = async () => {}
+  let acuse = () => {}
   let wa = null
   try {
     wa = await crearWhatsapp({
@@ -43,6 +50,7 @@ export async function crearLineaBaileys({ dirSesion, envioReal = false, rutaSeco
     clientes: 'todos',
     qrEnTerminal: false,
     adjuntos: true,
+    onEntrega: (e) => acuse(e),
     log,
       onMensaje: async (entrada) => {
         const numero = wa?.numeroDe(entrada.senderId) || ''
@@ -71,13 +79,15 @@ export async function crearLineaBaileys({ dirSesion, envioReal = false, rutaSeco
     estado: () => ({ ...wa.estado(), envioReal }),
     puedeEnviar: () => envioReal && wa.estado().conectado,
     alRecibir(fn) { receptor = fn },
+    alEntregar(fn) { acuse = fn },
+    existe: (numero) => wa.existe(numero),
     async enviar(destino, texto) {
       if (!envioReal) {
         if (rutaSeco) anexarJsonl(rutaSeco, { t: new Date().toISOString(), numero: destino, texto })
         return
       }
       if (!wa.estado().conectado) throw new Error('la línea de prueba no está conectada')
-      await wa.enviar(`${destino}@s.whatsapp.net`, texto)
+      return wa.enviar(`${destino}@s.whatsapp.net`, texto)
     },
     // PDF adjunto. En modo seco solo se registra (sin el archivo) en rutaSeco.
     async enviarDocumento(destino, { archivo, nombre, mimetype = 'application/pdf', caption = '' }) {

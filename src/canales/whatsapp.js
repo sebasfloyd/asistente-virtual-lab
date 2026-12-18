@@ -4,7 +4,7 @@ import { aWhatsapp } from '../formato.js'
 export { esJidIgnorado, textoDeWhatsapp }
 
 // qrEnTerminal=false: no imprime el QR en ASCII (servidores con pm2: el QR se ve en una página de admin).
-export async function crearWhatsapp({ dirSesion, onMensaje, log = () => {}, clientes = '', duenio = '', qrEnTerminal = true, adjuntos = false }) {
+export async function crearWhatsapp({ dirSesion, onMensaje, log = () => {}, clientes = '', duenio = '', qrEnTerminal = true, adjuntos = false, onEntrega = null }) {
   let baileys
   let qrcode
   let pino
@@ -26,6 +26,8 @@ export async function crearWhatsapp({ dirSesion, onMensaje, log = () => {}, clie
   let sock = null
   let intento = 0
   const vistos = new Set()
+  // Últimos enviados (id -> contenido): WhatsApp los vuelve a pedir si el otro teléfono no pudo descifrar.
+  const enviados = new Map()
   // Chats que llegan como "@lid" (sin número): se guarda su número real para el panel y la guardia.
   const lids = new Map()
   // Para el panel del dueño: si está conectado, con qué número, y el último QR si falta vincular.
@@ -42,6 +44,7 @@ export async function crearWhatsapp({ dirSesion, onMensaje, log = () => {}, clie
       logger: hacerLogger({ level: 'silent' }),
       syncFullHistory: false,
       markOnlineOnConnect: false,
+      getMessage: async (key) => enviados.get(key?.id),
     })
     sock.ev.on('creds.update', saveCreds)
     sock.ev.on('connection.update', (update) => {
@@ -73,6 +76,14 @@ export async function crearWhatsapp({ dirSesion, onMensaje, log = () => {}, clie
         const espera = Math.min(30000, 1000 * 2 ** intento)
         intento += 1
         setTimeout(conectar, espera)
+      }
+    })
+    // Acuses de lo que mandamos: 0 error, 3 entregado, 4 leído, 5 reproducido.
+    sock.ev.on('messages.update', (cambios) => {
+      for (const { key, update } of cambios || []) {
+        const n = update?.status
+        const estado = n === 0 ? 'fallo' : n === 3 ? 'entregado' : n >= 4 ? 'leido' : ''
+        if (onEntrega && key?.fromMe && key.id && estado) onEntrega({ id: key.id, estado })
       }
     })
     sock.ev.on('messages.upsert', async (evento) => {
@@ -108,8 +119,21 @@ export async function crearWhatsapp({ dirSesion, onMensaje, log = () => {}, clie
     },
     async enviar(jid, texto) {
       if (!sock) throw new Error('WhatsApp no está conectado.')
-      await sock.sendMessage(jid, { text: aWhatsapp(texto) })
+      const m = await sock.sendMessage(jid, { text: aWhatsapp(texto) })
+      const id = m?.key?.id
+      if (id && m.message) {
+        enviados.set(id, m.message)
+        if (enviados.size > 500) enviados.delete(enviados.keys().next().value)
+      }
       await sock.sendPresenceUpdate('paused', jid).catch(() => {})
+      return id
+    },
+    // true/false si el número tiene WhatsApp; null si no se pudo averiguar.
+    async existe(numero) {
+      try {
+        const r = await sock.onWhatsApp(numero)
+        return Array.isArray(r) ? r.some((x) => x.exists) : null
+      } catch { return null }
     },
     // Documento adjunto (ej. el PDF de la guía): va como archivo, no como link.
     async enviarDocumento(jid, { buffer, fileName, mimetype = 'application/pdf', caption = '' }) {

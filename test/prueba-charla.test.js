@@ -1,0 +1,179 @@
+// Charla por WhatsApp con la persona, entregas y ruteo (caso real del primer tester, 17 y 18/12/2026).
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { crearAlmacen } from '../src/prueba/almacen.js'
+import { crearMotor } from '../src/prueba/motor.js'
+import { crearLineaSimulada } from '../src/prueba/linea.js'
+import { textoDeWhatsapp } from '../src/canales/whatsapp-texto.js'
+
+const LUCAS = '5491122223333'
+const AGUS = '5491166667777'
+const MIN = 60_000
+const DIA = 1440 * MIN
+
+// guion: por cada mensaje de la persona, una función ({ejecutar, historial, sistema}) => texto
+function armar({ guion = [], config = {}, linea = {}, desde = '2026-12-07T12:00:00-03:00', charla } = {}) {
+  let t = Date.parse(desde)
+  const vistas = []
+  const l = crearLineaSimulada(linea)
+  const motor = crearMotor({
+    almacen: crearAlmacen(), linea: l, config: { pausaMs: [0, 0], ...config }, ahora: () => t, dormir: async () => {},
+    charla: charla !== undefined ? charla : async (x) => { vistas.push(x); const f = guion.shift(); return f ? f(x) : 'ok' },
+  })
+  l.alRecibir((m) => motor.recibir(m))
+  return { motor, linea: l, vistas, avanzar: (ms) => { t += ms } }
+}
+async function activar(h, numero = LUCAS, nombre = 'Lucas') {
+  const r = h.motor.alta({ nombre, asistente: 'Max', whatsapp: numero })
+  await h.linea.entrar(numero, `hola ${r.codigo}`)
+  return r.cuenta
+}
+const preparar = (texto, contacto = 'Agus') => async ({ ejecutar }) => { await ejecutar('preparar_mensaje', { contacto, texto }); return '' }
+const mandar = async ({ ejecutar }) => { await ejecutar('enviar_borradores', {}); return '' }
+
+test('pide por WhatsApp, ve el borrador, dice sí y recién ahí sale', async () => {
+  const h = armar({ guion: [preparar('te quiere mucho'), mandar] })
+  const a = await activar(h)
+  h.motor.sumarContacto(a, { nombre: 'Agus Kot', numero: AGUS })
+  const n = h.linea.para(LUCAS).length
+  await h.linea.entrar(LUCAS, 'escribile a agus que te quiere mucho')
+  assert.deepEqual(h.linea.para(LUCAS).slice(n), ['Así le va a llegar a Agus Kot:', 'Hola, soy Max, el asistente de Lucas. te quiere mucho', '¿Lo mando? Contestame "sí" o decime qué cambio.'])
+  assert.equal(h.linea.para(AGUS).length, 0)
+  await h.linea.entrar(LUCAS, 'si dale')
+  assert.deepEqual(h.linea.para(AGUS), ['Hola, soy Max, el asistente de Lucas. te quiere mucho'])
+  assert.equal(h.linea.para(LUCAS).at(-1), 'Listo, le escribí a Agus Kot. Cuando conteste, te aviso acá.')
+  await h.linea.entrar(AGUS, 'jaja dale')
+  assert.equal(h.linea.para(LUCAS).at(-1), 'Agus Kot te contestó: jaja dale')
+})
+
+test('la IA no puede mandar en el mismo turno en que arma, ni después de un "no"', async () => {
+  const h = armar({ guion: [async (x) => { await preparar('hola')(x); await mandar(x); return '' }, mandar] })
+  const a = await activar(h)
+  h.motor.sumarContacto(a, { nombre: 'Agus', numero: AGUS })
+  await h.linea.entrar(LUCAS, 'mandale hola a agus')
+  assert.equal(h.linea.para(AGUS).length, 0)
+  await h.linea.entrar(LUCAS, 'no, esperá')
+  assert.equal(h.linea.para(AGUS).length, 0)
+})
+
+test('siempre contesta: sin IA, con la IA caída, audio, tope del día y prueba vencida', async () => {
+  for (const charla of [null, async () => { throw new Error('IA 500') }]) {
+    const h = armar({ charla })
+    await activar(h)
+    await h.linea.entrar(LUCAS, 'holaaa')
+    assert.match(h.linea.para(LUCAS).at(-1), /Ahora no puedo tomar tu pedido/)
+  }
+  const h = armar({ config: { charlaDia: 2 } })
+  await activar(h)
+  await h.linea.entrar(LUCAS, '[audio]')
+  assert.match(h.linea.para(LUCAS).at(-1), /Todavía no puedo escuchar audios/)
+  await h.linea.entrar(LUCAS, 'hola')
+  assert.equal(h.linea.para(LUCAS).at(-1), 'ok')
+  await h.linea.entrar(LUCAS, 'otro')
+  assert.match(h.linea.para(LUCAS).at(-1), /máximo de mensajes/)
+  const n = h.linea.para(LUCAS).length
+  await h.linea.entrar(LUCAS, 'otro más')
+  assert.equal(h.linea.para(LUCAS).length, n, 'pasado el tope avisa una sola vez (no hay bucles con otro bot)')
+  h.avanzar(8 * DIA)
+  await h.linea.entrar(LUCAS, 'hola?')
+  assert.match(h.linea.para(LUCAS).slice(n).join(' '), /prueba gratis de 7 días terminó/)
+})
+
+test('quien ya usó su prueba y hoy es contacto de otra persona: su respuesta le llega a esa persona', async () => {
+  const h = armar()
+  await activar(h, AGUS, 'Agus')
+  h.avanzar(8 * DIA)
+  const a = await activar(h)
+  h.motor.sumarContacto(a, { nombre: 'Agus', numero: AGUS })
+  const r = await h.linea.entrar(AGUS, 'me llegó!')
+  assert.deepEqual([r.tipo, r.cuenta], ['contacto', a])
+  assert.equal(h.linea.para(LUCAS).at(-1), 'Agus te contestó: me llegó!')
+})
+
+test('entregas: se ven en la charla y, si no llega en 30 min, avisa una vez', async () => {
+  const h = armar({ linea: { acusar: false }, guion: [preparar('hola'), mandar] })
+  const a = await activar(h)
+  h.motor.sumarContacto(a, { nombre: 'Agus', numero: AGUS })
+  await h.linea.entrar(LUCAS, 'mandale hola a agus')
+  await h.linea.entrar(LUCAS, 'sí')
+  assert.match(h.motor.verRespuestas(a, { contacto: 'Agus' }).texto, /sin confirmación de entrega/)
+  h.avanzar(31 * MIN)
+  const tipos = async () => (await h.motor.tareasPeriodicas()).map((x) => x.tipo)
+  await tipos() // primero sale la ayuda para conectar; el aviso espera su turno
+  h.avanzar(3 * MIN)
+  assert.ok((await tipos()).includes('sin_entregar'))
+  assert.match(h.linea.para(LUCAS).at(-1), /todavía no le llegó/)
+  h.avanzar(31 * MIN)
+  assert.equal((await tipos()).includes('sin_entregar'), false)
+  h.linea.entregar(h.linea.enviados.find((e) => e.numero === AGUS).id, 'leido')
+  assert.match(h.motor.verRespuestas(a, { contacto: 'Agus' }).texto, /\[entregado y leído\]/)
+  await h.linea.entrar(LUCAS, 'le llegó a agus?')
+  assert.match(h.vistas.at(-1).sistema, /Agus \(5491166667777\): .*entregado y leído/)
+})
+
+test('un número sin WhatsApp no figura como enviado', async () => {
+  const h = armar({ guion: [preparar('hola'), mandar] })
+  h.linea.existe = async () => false
+  const a = await activar(h)
+  h.motor.sumarContacto(a, { nombre: 'Agus', numero: AGUS })
+  await h.linea.entrar(LUCAS, 'mandale hola a agus')
+  await h.linea.entrar(LUCAS, 'sí')
+  assert.equal(h.linea.para(AGUS).length, 0)
+  assert.match(h.linea.para(LUCAS).at(-1), /no tiene WhatsApp/)
+})
+
+test('dos mensajes seguidos se contestan en orden y el historial termina en el que se contesta', async () => {
+  const h = armar({ guion: [async () => { await new Promise((r) => setTimeout(r, 20)); return 'uno' }, () => 'dos'] })
+  await activar(h)
+  await Promise.all([h.linea.entrar(LUCAS, 'primero'), h.linea.entrar(LUCAS, 'segundo')])
+  assert.deepEqual(h.linea.para(LUCAS).slice(-2), ['uno', 'dos'])
+  for (const v of h.vistas) assert.equal(v.historial.at(-1).role, 'user')
+})
+
+test('la tarjeta de un contacto llega con nombre y número', () => {
+  const r = textoDeWhatsapp({ key: { remoteJid: `${LUCAS}@s.whatsapp.net` }, message: { contactMessage: { displayName: 'Agus Kot', vcard: 'BEGIN:VCARD\nTEL;type=CELL;waid=5491166667777:+54 9 11 6666-7777\nEND:VCARD' } } }, { adjuntos: true })
+  assert.equal(r.texto, '[contacto: Agus Kot, +5491166667777]')
+})
+
+test('cambiar el borrador reemplaza al anterior y un borrador que quedó atrás se vuelve a mostrar antes de salir', async () => {
+  const h = armar({ guion: [preparar('uno'), preparar('dos'), () => 'hola!', mandar, mandar] })
+  const a = await activar(h)
+  h.motor.sumarContacto(a, { nombre: 'Agus', numero: AGUS })
+  for (const m of ['mandale uno a agus', 'mejor dos', 'holaaa', 'dale']) await h.linea.entrar(LUCAS, m)
+  assert.equal(h.linea.para(AGUS).length, 0, 'entre el borrador y el sí hubo otra cosa')
+  assert.match(h.linea.para(LUCAS).slice(-2).join(' '), /dos ¿Lo mando\?/)
+  await h.linea.entrar(LUCAS, 'sí')
+  assert.deepEqual(h.linea.para(AGUS), ['Hola, soy Max, el asistente de Lucas. dos'])
+})
+
+test('si la IA inventa un borrador sin la herramienta, se la corrige y no sale el viejo', async () => {
+  const { crearCharla } = await import('../src/prueba/charla.js')
+  const tool = (name, args) => ({ content: null, tool_calls: [{ id: 'x', type: 'function', function: { name, arguments: JSON.stringify(args) } }] })
+  const cola = [tool('preparar_mensaje', { contacto: 'Agus', texto: 'uno' }), { content: '' },
+    { content: 'Así le va a llegar a Agus: dos. ¿Lo mando?' }, tool('preparar_mensaje', { contacto: 'Agus', texto: 'dos' }), { content: '' }, tool('enviar_borradores', {})]
+  const h = armar({ charla: crearCharla({ url: 'http://x', clave: 'k', pedir: async () => ({ ok: true, json: async () => ({ choices: [{ message: cola.shift() }] }) }) }) })
+  const a = await activar(h)
+  h.motor.sumarContacto(a, { nombre: 'Agus', numero: AGUS })
+  for (const m of ['mandale uno a agus', 'mejor dos', 'dale']) await h.linea.entrar(LUCAS, m)
+  assert.deepEqual(h.linea.para(AGUS), ['Hola, soy Max, el asistente de Lucas. dos'])
+})
+
+test('un corte de red con la IA se reintenta; una clave mala no', async () => {
+  const { crearCharla } = await import('../src/prueba/charla.js')
+  let n = 0
+  const ok = { ok: true, json: async () => ({ choices: [{ message: { content: 'hola' } }] }) }
+  const pedir = async () => { if (++n < 3) throw new TypeError('fetch failed'); return ok }
+  const x = { sistema: '', historial: [], ejecutar: async () => ({}) }
+  assert.equal(await crearCharla({ url: 'http://x', clave: 'k', pedir, reintentoMs: 1 })(x), 'hola')
+  n = 0
+  await assert.rejects(crearCharla({ url: 'http://x', clave: 'k', pedir: async () => { n++; return { ok: false, status: 401 } }, reintentoMs: 1 })(x), /401/)
+  assert.equal(n, 1)
+})
+
+test('la presentación no sale dos veces aunque la IA la escriba', async () => {
+  const h = armar()
+  const a = await activar(h)
+  h.motor.sumarContacto(a, { nombre: 'Agus', numero: AGUS })
+  const r = h.motor.preparar(a, { para: 'Agus', texto: 'Hola, soy Max, el asistente de Lucas. Nos vemos' })
+  assert.deepEqual(r.partes, ['Hola, soy Max, el asistente de Lucas. Nos vemos'])
+})
