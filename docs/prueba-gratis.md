@@ -48,8 +48,34 @@ Variables: `PRUEBA_LINEA` (`simulada` | `baileys`), `PRUEBA_ENVIO_REAL` (`true` 
 - Audios: se transcriben (`crearTranscriptor`, `PRUEBA_IA_MODELO_AUDIO`, por defecto gemini-3.1-flash-lite) solo si son de una persona
   con prueba activa o de sus contactos; hasta 3 min y 20 por día y cuenta. Quedan guardados como texto `[audio] …`, sin el archivo.
 - Entregas: cada mensaje guarda su acuse (`entrega`: fallo, entregado, leido). Sin acuse a los 30 min, se le avisa a la persona.
+- Agenda de Google Calendar: ver "Agenda" más abajo.
 - Escribirle a alguien de la prueba: `POST /admin/mensaje` `{ cuenta, partes }` con la clave de admin.
 - Actualizar: rsync del repo (excluyendo `node_modules`, `data`, `.git`, `.env`), `chown -R asistente-prueba`, `pm2 restart asistente-prueba`.
+
+## Agenda (Google Calendar)
+
+La persona conecta su Google Calendar y el asistente le cuenta qué tiene, busca horarios libres y agenda. Solo por la charla de
+WhatsApp (el conector MCP no la usa). Código: `agenda.js` (Google y cifrado) y `agenda-cuentas.js` (reglas).
+
+- Se prende solo con `PRUEBA_GOOGLE_ID`, `PRUEBA_GOOGLE_SECRETO` y `PRUEBA_AGENDA_CLAVE` (`openssl rand -base64 32`), y con la charla
+  con IA. Sin eso, todo queda como antes. Si la clave está mal, arranca igual y registra `agenda_apagada`.
+- Mientras la app de Google esté en modo prueba, cada persona se habilita a mano: cuando pasa su mail (`agendaMail`, aviso al admin), se
+  carga en Google Cloud > Público > Usuarios de prueba, se suma su WhatsApp a `PRUEBA_AGENDA_HABILITADAS` y se reinicia.
+- En Google Cloud: API de Google Calendar habilitada, cliente OAuth de tipo "Aplicación web", URI de redireccionamiento
+  `https://prueba.ruptiveai.com/agenda/google/vuelta` (sale de `PRUEBA_URL_PUBLICA`) y en la pantalla de consentimiento solo
+  `calendar.freebusy` y `calendar.events.owned`. Para abrirla al público, revisar antes ahí mismo si Google pide verificar la app.
+- Conexión: `/agenda/<token>` (el mismo token de `/conectar`) explica los permisos; el botón va a Google con PKCE. El `state` sirve una
+  vez, 15 min, para esa cuenta y ese navegador (cookie `__Host-agenda`). Vive en memoria: si el servidor se reinicia en el medio, se empieza de nuevo.
+  Sin los dos permisos no se guarda nada.
+- El permiso largo queda en `cuenta.agenda` cifrado (AES-256-GCM, atado a la cuenta). El corto, solo en memoria. Al desconectar, dar de
+  baja o vencer la prueba se borra y se revoca en Google (un intento). Los respaldos diarios conservan la copia cifrada hasta 14 días.
+- Agendar arma un borrador; se crea solo con un sí claro en el mensaje siguiente (`esSi`), controlado por código. Ante un sí con cambios
+  o una pregunta, se muestra de nuevo. Un sí confirma el mensaje y el evento que se mostraron juntos; si uno falla, el otro sigue y se cuenta.
+- Antes de crear se mira de nuevo si está ocupado. El id del evento lo ponemos nosotros: un reintento no duplica.
+- No invita, no manda mails, no mueve ni borra eventos. Mira solo el calendario principal.
+- Un mensaje a un contacto que incluye el título de un evento que la persona no dictó se rechaza y la IA lo escribe de nuevo.
+- Lo que el asistente le cuenta de su agenda queda en el historial de la charla (`prueba.json`), como el resto de sus mensajes.
+- nginx guarda en su log la dirección de la vuelta de Google, con un código de un solo uso que sin el PKCE y el secreto no sirve.
 
 ## Decisiones tomadas
 

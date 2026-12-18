@@ -77,6 +77,36 @@ export const CHARLA = {
   confirmar: (n) => (n > 1 ? '¿Los mando? Contestame "sí" o decime qué cambio.' : '¿Lo mando? Contestame "sí" o decime qué cambio.'),
   enviado: (nombres) => `Listo, le escribí a ${nombres}. Cuando conteste, te aviso acá.`,
 }
+// ---------- Agenda (Google Calendar), solo si está configurada en el servidor (nuevo el 18/12, falta el OK de Seba) ----------
+const entre = (t) => `"${t}"`
+const varios = (l) => l.map(entre).join(' y ')
+export const AGENDA = {
+  // Mientras la app de Google esté en prueba, cada cuenta se carga a mano antes de pasarle el link.
+  pedir_mail: () => 'Para ver tu agenda primero te la tenemos que habilitar. Pasame el mail de Google que usás para tu calendario.',
+  anotado: (mail) => `Listo, anoté ${mail}. Cuando esté habilitado te paso por acá el link para conectarlo.`,
+  link: (link) => `Para eso necesito ver tu Google Calendar. Conectalo acá, es un minuto: ${link}`,
+  link_de_nuevo: (link) => `Google me cortó el acceso a tu agenda. Conectala de nuevo acá: ${link}`,
+  conectada: () => ['Listo, ya puedo ver tu agenda. Preguntame qué tenés mañana o pedime que te busque un horario libre.'],
+  desconectada: () => 'Listo, desconecté tu agenda. Ya no la puedo ver.',
+  no_estaba: () => 'Tu agenda no está conectada.',
+  borrador: ({ titulo, cuando, con }) => `Esto te agendo: ${entre(titulo)}${con ? `, con ${con}` : ''}, ${cuando}.`,
+  ocupado: () => 'Ojo: a esa hora ya tenés algo.',
+  confirmar: (n) => `¿${n > 1 ? 'Los' : 'Lo'} agendo? Contestame "sí" o decime qué cambio.`,
+  confirmar_todo: ({ mensajes, eventos, cuando, programado }) => `${cuando ? 'A esta hora no le escribo a tus contactos. ' : ''}¿${programado ? 'Dejo programado' : 'Mando'} ${mensajes > 1 ? 'los mensajes' : 'el mensaje'}${cuando ? ` ${cuando}` : ''} y agendo ${eventos > 1 ? 'los eventos' : 'el evento'}? Contestame "sí" o decime qué cambio.`,
+  listo: ({ titulo, cuando }) => `Listo, agendé ${entre(titulo)} ${cuando}.`,
+  fallo: {
+    ocupado: (t) => `No agendé ${entre(t)}: ese horario se ocupó recién.`,
+    paso: (t) => `No agendé ${entre(t)}: esa hora ya pasó. Decime otra.`,
+    desconectada: (t) => `No agendé ${entre(t)}.`,
+    fallo: (t) => `No pude agendar ${entre(t)}: falló Google.`,
+    duda: (t) => `Google no me confirmó si ${entre(t)} quedó agendado. Fijate en tu calendario.`,
+  },
+  igual: () => '¿Lo agendo igual? Contestame "sí" o decime otro horario.',
+  de_nuevo: () => '¿Pruebo de nuevo? Contestame "sí". No se va a repetir.',
+  descartado: (conMensajes) => [conMensajes ? 'Listo, no mando ni agendo nada.' : 'Listo, no agendo nada.'],
+  no_agende: (pendientes) => [pendientes.length ? `Todavía no agendé ${varios(pendientes)}. Si querés que lo haga, decime "agendalo".` : 'Todavía no agendé nada. Decime qué, qué día y a qué hora, y te lo muestro antes.'],
+}
+
 // Un mensaje a un contacto que no se entregó.
 export const SIN_ENTREGAR = (cu, { contacto, fallo }) => [fallo
   ? `No pude entregarle el mensaje a ${contacto}. Fijate si el número está bien.`

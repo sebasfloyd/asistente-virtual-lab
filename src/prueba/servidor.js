@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { crearProveedor, cabecerasPagina, esc } from '../mcp-oauth.js'
 import { anexarJsonl } from '../panel.js'
 import { registrarHerramientasPrueba, INSTRUCCIONES } from './herramientas.js'
-import { paginaConexion, paginaNumero, paginaCodigo, paginaAlta, paginaAviso, CSP_CONEXION, CSP_INGRESO } from './pagina-conexion.js'
+import { paginaConexion, paginaNumero, paginaCodigo, paginaAlta, paginaAviso, paginaAgenda, paginaVueltaAgenda, CSP_CONEXION, CSP_INGRESO, CSP_AGENDA } from './pagina-conexion.js'
 import { ErrorPrueba, normalizarTelefono } from './telefono.js'
 
 const MIN = 60_000
@@ -189,6 +189,37 @@ export async function iniciarServidorPrueba({ motor, linea = null, puerto, urlPu
     if (!vista) return res.status(404).json({ error: 'no encontrado' })
     res.json({ conectado: vista.conectado, ia: vista.ia, pedidos: vista.pedidos })
   })
+
+  // ---------- agenda: permiso de Google Calendar (solo si está configurada) ----------
+  if (motor.agenda) {
+    const cabecerasAgenda = { ...cabecerasPagina(), 'Content-Security-Policy': CSP_AGENDA }
+    const GALLETA = '__Host-agenda' // con este prefijo el navegador exige Secure, Path=/ y sin Domain
+    const galletaDe = (req) => String(req.get('cookie') || '').split(/;\s*/).find((x) => x.startsWith(`${GALLETA}=`))?.slice(GALLETA.length + 1) || ''
+    const opciones = { httpOnly: true, secure: true, sameSite: 'lax', path: '/' }
+    const sinLink = (res) => res.status(404).send(paginaAviso('Este link no es válido o tu prueba ya no está activa.', { titulo: 'Link no disponible', ayuda: 'Pedile a tu asistente por WhatsApp que te mande uno nuevo.' }))
+    app.get('/agenda/google/vuelta', async (req, res) => {
+      res.set(cabecerasAgenda).clearCookie(GALLETA, opciones)
+      const uno = (x) => (typeof x === 'string' ? x.slice(0, 2048) : '')
+      const r = await motor.agenda.volver({ estado: uno(req.query.state), codigo: uno(req.query.code), error: uno(req.query.error), galleta: galletaDe(req) })
+      auditar({ herramienta: 'agenda', evento: r.ok ? 'conectada' : `vuelta_${r.motivo}` })
+      res.status(r.ok || r.motivo === 'cancelado' ? 200 : 400).send(paginaVueltaAgenda(r))
+    })
+    app.get('/agenda/:token', (req, res) => {
+      res.set(cabecerasAgenda)
+      const vista = motor.agenda.vista(req.params.token)
+      if (!vista) return sinLink(res)
+      res.send(paginaAgenda({ vista, token: req.params.token }))
+    })
+    // El permiso arranca con el botón (POST): la vista previa del link en WhatsApp no arranca nada.
+    app.post('/agenda/:token/permiso', (req, res) => {
+      res.set(cabecerasAgenda)
+      const vista = motor.agenda.vista(req.params.token)
+      if (!vista) return sinLink(res)
+      const r = motor.agenda.iniciar(req.params.token)
+      if (!r) return res.redirect(303, `/agenda/${encodeURIComponent(req.params.token)}`)
+      res.cookie(GALLETA, r.galleta, { ...opciones, maxAge: 15 * MIN }).redirect(303, r.url)
+    })
+  }
 
   // ---------- admin (solo en loopback; la página pública de alta es de una fase siguiente) ----------
   const claveIgual = (enviada, clave) => clave.length >= 16 && enviada.length === clave.length && crypto.timingSafeEqual(Buffer.from(enviada), Buffer.from(clave))
