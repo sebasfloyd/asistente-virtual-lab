@@ -207,10 +207,11 @@ export function paginaAgenda({ vista, token }) {
     paso: 'Google Calendar',
     h1: `Hola ${esc(vista.nombre)}, conectá tu agenda con ${A}`,
     sub: `Así te dice qué tenés, busca horarios libres y agenda lo que le confirmes.`,
-    cuerpo: `<div class="permisos"><b>Google te va a pedir dos permisos. Dejá marcados los dos:</b><ul>
+    cuerpo: `<div class="permisos"><b>Google te va a pedir dos permisos. Vienen sin marcar, así que marcá los dos:</b><ul>
 <li>Ver qué horarios tenés ocupados, para buscar los libres.</li>
 <li>Ver y crear eventos en tus calendarios, para contarte qué tenés y agendar.</li></ul></div>
 <div class="permisos"><b>Para que sepas</b><ul>
+<li>Primero sale "Google no verificó esta app": es nuestra y todavía está en prueba. Tocá Continuar.</li>
 <li>Google también nombra cambiar y borrar eventos: ${A} no hace ninguna de las dos.</li>
 <li>No agenda nada sin tu sí, no invita a nadie y no les cuenta a tus contactos qué tenés.</li>
 <li>Para contestarte, los eventos que le pidas ver pasan por la IA que usa ${A}.</li></ul></div>
@@ -221,7 +222,7 @@ ${sacar}`,
 
 const VUELTAS = {
   cancelado: ['No conectaste nada', 'Cancelaste el permiso de Google, así que tu agenda sigue sin conectar.'],
-  permisos: ['Faltó un permiso', 'Para funcionar hacen falta los dos permisos. No guardamos nada: probá de nuevo y dejá marcadas las dos casillas.'],
+  permisos: ['Faltó un permiso', 'Para funcionar hacen falta los dos permisos. No guardamos nada: probá de nuevo y marcá las dos casillas.'],
   fallo: ['No se pudo conectar', 'Google no completó el permiso. No guardamos nada.'],
   vencido: ['Empecemos de nuevo', 'Este permiso venció o se abrió en otro navegador. Abrí otra vez el link que te mandaron por WhatsApp y hacé todo ahí.'],
 }
