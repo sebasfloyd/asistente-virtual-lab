@@ -1,5 +1,5 @@
 // pm2 del simulador de WhatsApp (src/prueba/simulador-web.js), aparte de la prueba gratis:
-//   pm2 start /opt/asistente-prueba/app/deploy/ecosystem.simulador.cjs && pm2 save
+//   pm2 start /opt/asistente-prueba/app/deploy/simulador.config.cjs && pm2 save
 // Mismo usuario y mismo .env que asistente-prueba (usa PRUEBA_CLAVE_ADMIN y la IA de la charla), pero no lee PRUEBA_DIR
 // ni la línea: datos en memoria, línea simulada, puerto 8831 solo en 127.0.0.1. nginx lo sirve en /simulador/.
 module.exports = {

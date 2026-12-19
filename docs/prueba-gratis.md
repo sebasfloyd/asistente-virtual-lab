@@ -80,7 +80,7 @@ rsync -az --exclude node_modules --exclude data --exclude .git --exclude .env ./
 ssh root@46.224.223.225
 chown -R asistente-prueba:asistente-prueba /opt/asistente-prueba/app
 # asistente-prueba NO se reinicia: la rama solo suma archivos y package.json (lo que corre no cambia)
-pm2 start /opt/asistente-prueba/app/deploy/ecosystem.simulador.cjs && pm2 save
+pm2 start /opt/asistente-prueba/app/deploy/simulador.config.cjs && pm2 save
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8831/simulador/    # 200 (pantalla de la clave)
 cp /opt/asistente-prueba/app/deploy/nginx-simulador.conf /etc/nginx/snippets/asistente-simulador.conf
 # en /etc/nginx/sites-available/prueba.ruptiveai.com, dentro del server de 443 (y del de 80), antes de "location /":
