@@ -23,8 +23,9 @@ const AYUDA = /\b(ayuda|no me sale|no encuentro|no puedo|me trabe|no aparece|no 
 const RETOMAR = /\b(probar|probemos|arranquemos|empecemos|arrancar|empezar)\b/
 const PREGUNTA = /^(que|quien|quienes|como|cuanto|cuanta|cuantos|donde|cuando|por que|porque|para que|cual|cuales|sos|eres|puedo|podes|puede|se puede|tenes|hay|necesito|quiero)\b/
 const GUIA = /\b(guia|pdf|manual|instructivo|tutorial)\b/
-const IAS = [['ChatGPT', /\b(chat ?gpt|gpt|openai)\b/], ['Claude', /\bclaude\b/], ['Grok', /\bgrok\b/]]
-const OTRA_IA = /\b(gemini|copilot|perplexity|meta ai|deepseek|mistral|bard)\b/
+// Grok queda afuera hasta probar sus pasos (19/12, Seba): si lo nombran, cae en OTRA_IA.
+const IAS = [['ChatGPT', /\b(chat ?gpt|gpt|openai)\b/], ['Claude', /\bclaude\b/]]
+const OTRA_IA = /\b(grok|gemini|copilot|perplexity|meta ai|deepseek|mistral|bard)\b/
 const TEL = /\+?\d[\d\s().-]{6,}\d/
 const TARJETA = /^\[contacto:\s*([^,\]]+),\s*([^\]]+)\]/i
 const MAIL = /[^\s@<>,;:]+@[^\s@<>,;:]+\.[a-z]{2,}/i
@@ -223,7 +224,7 @@ export function crearOnboarding({ c, ahora, guardar, log, contestar, registrarMe
       arranque: 'le preguntaste si quiere probarte ahora',
       nombre: 'le pediste el nombre de alguien a quien escribirle',
       numero: `le pediste el número de ${ob.nombre}`,
-      herramienta: 'le preguntaste qué IA usa (ChatGPT, Claude o Grok) para conectarte',
+      herramienta: 'le preguntaste qué IA usa (ChatGPT o Claude) para conectarte',
       ia: `le estás explicando cómo conectarte a su ${ob.ia}. Paso que le diste: ${ob.ia ? pasosIA(cu)[ob.iaPaso] : ''}`,
       agenda: 'le preguntaste si quiere conectar su Google Calendar',
       agenda_mail: 'le pediste el mail de Google de su calendario',

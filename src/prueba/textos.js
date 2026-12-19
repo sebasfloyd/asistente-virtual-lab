@@ -195,10 +195,10 @@ export const ONBOARDING = {
   numero_propio: () => ['Ese es tu número 😅 Pasame el de la otra persona.'],
   numero_mal: () => ['Ese número no me cierra 🤔 Pasámelo con característica, por ejemplo 11 2345 6789 o +54 9 351 123 4567.'],
   // Herramientas: recién después del primer mensaje (con su respuesta, o 20 min sin respuesta).
-  pedir_ia: () => ['Te muestro una cosa más? 🔌 También me podés pedir cosas desde tu IA. Cuál usás: ChatGPT, Claude o Grok? Si ninguna, decime "ninguna".'],
-  otra_ia: () => ['Por ahora me conecto con ChatGPT, Claude y Grok. Si usás alguna, decime cuál. Si no, decime "ninguna" y seguimos por acá 🙂'],
+  pedir_ia: () => ['Te muestro una cosa más? 🔌 También me podés pedir cosas desde tu IA. Cuál usás: ChatGPT o Claude? Si ninguna, decime "ninguna".'],
+  otra_ia: () => ['Por ahora me conecto con ChatGPT y Claude. Si usás alguna, decime cuál. Si no, decime "ninguna" y seguimos por acá 🙂'],
   // Pasos por IA: los mismos de la página de conexión (pagina-conexion.js), de a uno. A = nombre del asistente, url = la del MCP.
-  // Grok: pasos sin probar todavía (igual que en la página).
+  // Grok: sacado del onboarding hasta probar sus pasos (19/12).
   ia: {
     ChatGPT: (A, url) => [
       'Dale 🙌 Son 4 pasos y te los paso de a uno. Primero: abrí chatgpt.com en la compu. Hace falta un plan pago (Plus, Pro o Business). Avisame con un "listo".',
@@ -210,11 +210,6 @@ export const ONBOARDING = {
       'Dale 🙌 Son 3 pasos y te los paso de a uno. Primero: entrá a claude.ai o a la app de Claude en la compu. Avisame con un "listo".',
       `Ahora andá a Ajustes, después Conectores, y tocá Agregar conector personalizado. En Nombre poné ${A} y en URL pegá esta dirección: ${url}`,
       'Último paso 🔐 Tocá Agregar y después Conectar. Te va a pedir tu WhatsApp: ponelo y escribí el código que te mando por acá.',
-    ],
-    Grok: (A, url) => [
-      'Dale 🙌 Son 3 pasos y te los paso de a uno. Primero: en Grok, buscá en Ajustes la opción de conectores o herramientas externas. Avisame con un "listo".',
-      `Agregá uno nuevo. En Nombre poné ${A} y en la dirección pegá esta: ${url}`,
-      'Último paso 🔐 Te va a pedir tu WhatsApp: ponelo y escribí el código que te mando por acá.',
     ],
   },
   ia_conectada: (cu) => [{
@@ -233,7 +228,7 @@ export const ONBOARDING = {
     numero: (n) => `Y el número de ${n}? Con característica, por ejemplo 11 2345 6789 📱`,
     mensaje: (n) => `Contame qué le digo a ${n} y te lo muestro antes de mandarlo ✍️`,
     confirmar: (n) => `Te quedó el mensaje para ${n} sin mandar. Lo mando? Contestame "sí" o decime qué cambio.`,
-    herramienta: () => 'Seguimos? Decime qué IA usás: ChatGPT, Claude o Grok. Si ninguna, decime "ninguna".',
+    herramienta: () => 'Seguimos? Decime qué IA usás: ChatGPT o Claude. Si ninguna, decime "ninguna".',
     ia: () => 'Cuando termines ese paso, avisame con un "listo" 👍 Si te trabás, escribime "ayuda".',
     agenda: () => 'Conectamos tu Google Calendar? Contestame sí o no 📅',
     agenda_mail: () => 'Pasame el mail de Google que usás para tu calendario 📧',

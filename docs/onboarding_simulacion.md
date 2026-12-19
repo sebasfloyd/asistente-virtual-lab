@@ -26,13 +26,13 @@ Generada con `node src/prueba/simular-onboarding.js` (línea simulada, números 
 10:18 Agus: Hola! sí, el viernes tipo 18 me viene bárbaro
 10:18 Max → Ana: Agus te contestó: Hola! sí, el viernes tipo 18 me viene bárbaro
 10:18 Max → Ana: Si querés contestarle, decime acá qué le digo.
-10:21 Max → Ana: Te muestro una cosa más? 🔌 También me podés pedir cosas desde tu IA. Cuál usás: ChatGPT, Claude o Grok? Si ninguna, decime "ninguna".
+10:21 Max → Ana: Te muestro una cosa más? 🔌 También me podés pedir cosas desde tu IA. Cuál usás: ChatGPT o Claude? Si ninguna, decime "ninguna".
 10:24 Ana: claude
 10:24 Max → Ana: Dale 🙌 Son 3 pasos y te los paso de a uno. Primero: entrá a claude.ai o a la app de Claude en la compu. Avisame con un "listo".
 10:25 Ana: listo
 10:25 Max → Ana: Ahora andá a Ajustes, después Conectores, y tocá Agregar conector personalizado. En Nombre poné Max y en URL pegá esta dirección: https://prueba.ruptiveai.com/mcp
 10:26 Ana: no encuentro conectores
-10:26 Max → Ana: Acá tenés los mismos pasos en una página, con la dirección lista para copiar. El link es solo tuyo: https://prueba.ruptiveai.com/conectar/ilzorO0yjMIEUi0uczL1NCtY
+10:26 Max → Ana: Acá tenés los mismos pasos en una página, con la dirección lista para copiar. El link es solo tuyo: https://prueba.ruptiveai.com/conectar/wWXIROoVLRt3tYrV1PjFPlft
 10:27 Ana: ya está
 10:27 Max → Ana: Último paso 🔐 Tocá Agregar y después Conectar. Te va a pedir tu WhatsApp: ponelo y escribí el código que te mando por acá.
 10:27 (Ana pone su WhatsApp y el código en Claude: el conector queda andando)

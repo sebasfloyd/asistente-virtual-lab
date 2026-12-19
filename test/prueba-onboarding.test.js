@@ -89,7 +89,7 @@ test('de punta a punta: cada paso pide una cosa y espera; primero un uso real, d
   assert.equal(h.linea.para(LUCAS).length, n, 'deja que mire la respuesta')
   h.avanzar(3 * MIN)
   await h.motor.tareasPeriodicas()
-  assert.deepEqual(nuevos(h, n), ['Te muestro una cosa más? 🔌 También me podés pedir cosas desde tu IA. Cuál usás: ChatGPT, Claude o Grok? Si ninguna, decime "ninguna".'])
+  assert.deepEqual(nuevos(h, n), ['Te muestro una cosa más? 🔌 También me podés pedir cosas desde tu IA. Cuál usás: ChatGPT o Claude? Si ninguna, decime "ninguna".'])
   // Paso a paso para ChatGPT; la dirección recién en el paso que la usa.
   const p1 = await decir(h, 'uso chatgpt')
   assert.equal(p1.length, 1)
