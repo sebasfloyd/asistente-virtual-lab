@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { crearAlmacen } from '../src/prueba/almacen.js'
-import { crearMotor } from '../src/prueba/motor.js'
+import { crearMotor, pideFrenar, pideSeguir } from '../src/prueba/motor.js'
 import { crearLineaSimulada } from '../src/prueba/linea.js'
 import { textoDeWhatsapp } from '../src/canales/whatsapp-texto.js'
 
@@ -350,4 +350,35 @@ test('se presenta la primera vez con cada contacto, y de nuevo solo si otra pers
   pasar(b, a)
   await pedir(LUCAS)
   assert.deepEqual(h.linea.para(AGUS).slice(2), ['Hola, soy Max, el asistente de Ana. de ana', `${PRES} tres`])
+})
+
+test('pedidos de freno: reconoce los claros y no se confunde con frases comunes', () => {
+  for (const x of ['basta', 'Basta!!', 'me das miedo', 'no me escribas más', 'Hola, no me escribas', 'dejá de escribirme', 'no me mandes más mensajes', 'borrá mi número', '[audio] basta, por favor', 'te voy a denunciar']) assert.ok(pideFrenar(x), x)
+  for (const x of ['basta con que vengas a las 5', 'no me mandes el viernes, mejor el jueves', 'pará que miro la agenda', 'no, gracias', 'no puedo', 'que', 'no me escribas el lunes, escribime el martes']) assert.ok(!pideFrenar(x), x)
+  assert.ok(pideSeguir('dale, podés escribirme'))
+  assert.ok(!pideSeguir('no podés escribirme'))
+})
+
+test('si un contacto dice basta, no sale nada más hasta que lo habilite (caso real 19/12/2026)', async () => {
+  const h = armar({ guion: [preparar('hola'), mandar, async ({ ejecutar }) => { await ejecutar('preparar_mensaje', { contacto: 'Agus', texto: 'nos vemos', cuando: '2026-12-07 15:00' }); return '' }, mandar, preparar('no voy a parar'), preparar('otra vez'), preparar('gracias')] })
+  const a = await activar(h)
+  h.motor.sumarContacto(a, { nombre: 'Agus', numero: AGUS })
+  await h.linea.entrar(LUCAS, 'mandale hola a agus')
+  await h.linea.entrar(LUCAS, 'si')
+  await h.linea.entrar(LUCAS, 'mandale nos vemos a las 15')
+  await h.linea.entrar(LUCAS, 'si')
+  const n = h.linea.para(AGUS).length
+  await h.linea.entrar(AGUS, 'basta')
+  assert.match(h.linea.para(LUCAS).at(-1), /no le escribo más a Agus/)
+  await h.linea.entrar(AGUS, 'me das miedo')
+  h.avanzar(4 * 60 * MIN)
+  await h.motor.tareasPeriodicas()
+  await h.linea.entrar(LUCAS, 'mandale no voy a parar')
+  await h.linea.entrar(LUCAS, 'si')
+  h.motor.quitarContacto(a, { contacto: 'Agus' })
+  h.motor.sumarContacto(a, { nombre: 'Agus', numero: AGUS })
+  assert.throws(() => h.motor.preparar(a, { para: 'Agus', texto: 'hola de nuevo' }), /pidió no recibir más/)
+  assert.equal(h.linea.para(AGUS).length, n)
+  await h.linea.entrar(AGUS, 'bueno, podés escribirme')
+  assert.ok(h.motor.preparar(a, { para: 'Agus', texto: 'gracias' }))
 })
