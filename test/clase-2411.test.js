@@ -277,7 +277,7 @@ test('telegram: 409 se avisa una vez y claro; HTML rechazado cae a texto plano',
   await new Promise((r) => server.listen(0, '127.0.0.1', r))
   const logs = []
   const tg = crearTelegram({ token: '1:x', apiBase: `http://127.0.0.1:${server.address().port}`, onMensaje: async () => {}, log: (m) => logs.push(m), esperaConflictoMs: 20, timeoutSeg: 0 })
-  await new Promise((r) => setTimeout(r, 200))
+  for (let i = 0; i < 250 && pedidosUpdates <= 2; i++) await new Promise((r) => setTimeout(r, 20)) // hasta 5 s: con la máquina cargada 200 ms no alcanzaban
   await tg.enviar('5', '**Hola** Seba')
   tg.cerrar()
   server.close()

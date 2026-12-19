@@ -193,7 +193,7 @@ test('fuera de 9 a 21 h AR un mensaje a un contacto queda programado; al propio 
   await mandar(h, a, 'Martín', 'buen día')
 })
 
-test('prefijo de identificación en cada mensaje a terceros', async () => {
+test('prefijo de identificación en el primer mensaje a cada contacto', async () => {
   const h = armar()
   const a = await activar(h, 'Lucas Pérez', 'Max', LUCAS)
   h.motor.sumarContacto(a, { nombre: 'Martín', numero: MARTIN })
@@ -201,8 +201,11 @@ test('prefijo de identificación en cada mensaje a terceros', async () => {
   assert.deepEqual(h.linea.para(MARTIN), ['Hola, soy Max, el asistente de Lucas. Te paso el presupuesto mañana', 'Cualquier cosa avisá'])
   // si no entra en el primer renglón, va como mensaje aparte
   const largo = 'x'.repeat(290)
-  await mandar(h, a, 'Martín', largo)
-  assert.deepEqual(h.linea.para(MARTIN).slice(2), ['Hola, soy Max, el asistente de Lucas.', largo])
+  await mandar(h, a, 'Martín', 'Ya te lo mandé')
+  assert.deepEqual(h.linea.para(MARTIN).slice(2), ['Ya te lo mandé'])
+  h.motor.sumarContacto(a, { nombre: 'Paula', numero: '5491155554444' })
+  await mandar(h, a, 'Paula', largo)
+  assert.deepEqual(h.linea.para('5491155554444'), ['Hola, soy Max, el asistente de Lucas.', largo])
   // al propio usuario, sin presentación
   await mandar(h, a, 'yo', 'Recordatorio: presupuesto')
   assert.equal(h.linea.para(LUCAS).at(-1), 'Recordatorio: presupuesto')

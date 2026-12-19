@@ -331,3 +331,23 @@ test('si el borrador no le llegó a la persona, un sí lo muestra de nuevo y no 
   await h.linea.entrar(LUCAS, 'sí')
   assert.equal(h.linea.para(AGUS).length, 1)
 })
+
+test('se presenta la primera vez con cada contacto, y de nuevo solo si otra persona le escribió en el medio', async () => {
+  const ANA = '5491144445555'
+  const PRES = 'Hola, soy Max, el asistente de Lucas.'
+  const h = armar({ guion: [preparar('uno'), mandar, preparar(`${PRES} dos`), mandar, preparar('de ana'), mandar, preparar('tres'), mandar] })
+  const a = await activar(h)
+  const b = await activar(h, ANA, 'Ana')
+  const pasar = (de, para) => { if (de) h.motor.quitarContacto(de, { contacto: 'Agus' }); h.motor.sumarContacto(para, { nombre: 'Agus', numero: AGUS }) }
+  pasar(null, a)
+  const pedir = async (quien) => { await h.linea.entrar(quien, 'escribile a agus'); h.avanzar(MIN); await h.linea.entrar(quien, 'sí'); h.avanzar(MIN) }
+  await pedir(LUCAS)
+  await pedir(LUCAS)
+  assert.deepEqual(h.linea.para(AGUS), [`${PRES} uno`, 'dos'])
+  assert.ok(h.linea.para(LUCAS).includes('dos'), 'el borrador que ve es igual a lo que sale')
+  pasar(a, b)
+  await pedir(ANA)
+  pasar(b, a)
+  await pedir(LUCAS)
+  assert.deepEqual(h.linea.para(AGUS).slice(2), ['Hola, soy Max, el asistente de Ana. de ana', `${PRES} tres`])
+})

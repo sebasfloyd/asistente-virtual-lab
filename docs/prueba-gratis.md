@@ -88,7 +88,7 @@ WhatsApp (el conector MCP no la usa). Código: `agenda.js` (Google y cifrado) y 
 - **El código de alta se acepta solo desde el número registrado**; desde otro número se le contesta que escriba desde el correcto.
 - **Topes**: cuentan WhatsApp reales (cada renglón es un mensaje). 20/día por persona y 150/día la línea. Los mensajes del sistema al propio usuario (códigos, "te contestó", recordatorio) no cuentan en esos topes; los avisos tienen su propio techo (40/día por persona).
 - **Horario 9 a 21 h AR** a contactos (se revisa al preparar y al enviar); al propio usuario, siempre. El recordatorio del día 5 sale solo en horario.
-- **Prefijo** "Hola, soy Max, el asistente de Lucas." en el primer renglón de cada envío a terceros (si no entra en 300 caracteres, va como mensaje aparte). Lo pone el servidor, no el modelo.
+- **Prefijo** "Hola, soy Max, el asistente de Lucas." en el primer mensaje a cada contacto, o si otra persona le escribió por la misma línea en el medio; después va sin presentación (si no entra en 300 caracteres, va como mensaje aparte). Lo pone el servidor, no el modelo.
 - **Contactos**: hasta 3 a la vez y 6 altas en toda la prueba (para que quitar y sumar no sirva para escribirle a medio mundo). Un número que es contacto o usuario de otra prueba activa no se puede sumar. Al vencer una prueba sus contactos quedan libres.
 - **Vencida**: no puede sumar, preparar ni enviar (mensaje con cómo seguir: su línea + USD 39/mes); sí puede ver estado y respuestas. Las respuestas que llegan después se guardan pero no se avisan.
 - **Desconocidos**: no se les contesta; se guarda número y hora (sin el texto).

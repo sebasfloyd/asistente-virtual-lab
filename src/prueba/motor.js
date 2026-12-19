@@ -824,6 +824,15 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     return { numero: x.numero, nombre: x.nombre, tercero: true }
   }
 
+  // ¿Ese contacto ya sabe quién le escribe? Sí, si lo último que recibió de esta línea (compartida) fue de esta misma persona.
+  function yaSePresento(cu, numero) {
+    let ultimo = null
+    for (const otra of cuentas()) {
+      const m = otra.mensajes.findLast((x) => x.dir === 'out' && x.quien !== 'vos' && x.numero === numero && x.entrega !== 'fallo')
+      if (m && (!ultimo || m.ts > ultimo.ts || (m.ts === ultimo.ts && otra.id === cu.id))) ultimo = { ts: m.ts, cuenta: otra.id }
+    }
+    return ultimo?.cuenta === cu.id
+  }
   function prefijo(cu) { return `Hola, soy ${cu.asistente}, el asistente de ${primerNombre(cu.nombre)}.` }
 
   // Próxima apertura del horario de contactos (hora en punto de la zona).
@@ -877,7 +886,8 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     let limpioDe = String(texto || '').trim()
     if (destino.tercero) while (limpioDe.startsWith(prefijo(cu))) limpioDe = limpioDe.slice(prefijo(cu).length).trim()
     let partes = partirTexto(limpioDe, c)
-    if (destino.tercero) {
+    const presentar = destino.tercero && !yaSePresento(cu, destino.numero)
+    if (presentar) {
       const p = prefijo(cu)
       partes = (p.length + 1 + partes[0].length <= c.maxChars) ? [`${p} ${partes[0]}`, ...partes.slice(1)] : [p, ...partes]
     }
@@ -895,7 +905,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
       `vence: en ${c.borradorMin} min, un solo uso`,
       `mensajes (${partes.length} WhatsApp, uno por renglón, en este orden):`,
       ...partes.map((p, i) => `${i + 1}. ${p}`),
-      destino.tercero ? 'El primer mensaje lleva la presentación de tu asistente (la agrega el sistema, siempre).' : '',
+      presentar ? 'Como es la primera vez que le escribe, el mensaje lleva la presentación de tu asistente (la agrega el sistema).' : destino.tercero ? 'Ya le escribió antes: va sin presentación.' : '',
       destino.tercero && !enHorario(t) ? `Ahora está fuera de horario (${c.horaDesde} a ${c.horaHasta} h): si la persona dice que sí, queda programado para ${cuandoDice(proximaApertura(t), t)}. Avisáselo.` : '',
       resumenNegocio(cu)
         ? `Negocio de la persona (escribí con esta voz y estos datos, sin inventar precios): ${resumenNegocio(cu)}`
@@ -1330,7 +1340,10 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
   const linkAgenda = (cu) => linkConexion(cu).replace('/conectar/', '/agenda/')
   const agendas = agenda && charla ? crearAgendaCuentas({
     agenda, c, cuentas, activa, exigirActiva, guardar, ahora, log, comoDato, limpio, diaAR, diaDice, horaDice,
-    avisar: (cu) => enFila(cu.id, () => contestar(cu, AGENDA.conectada(), '(el sistema le avisó que su Google Calendar quedó conectado)')),
+    avisar: (cu) => {
+      reenviarAlAdmin(cu, cu.whatsapp, 'ya conectó su agenda.', ahora()).catch((e) => log('error_reenvio', { error: e.message }))
+      return enFila(cu.id, () => contestar(cu, AGENDA.conectada(), '(el sistema le avisó que su Google Calendar quedó conectado)'))
+    },
   }) : null
 
   linea.alEntregar?.(entrega)
