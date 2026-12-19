@@ -52,6 +52,45 @@ Variables: `PRUEBA_LINEA` (`simulada` | `baileys`), `PRUEBA_ENVIO_REAL` (`true` 
 - Escribirle a alguien de la prueba: `POST /admin/mensaje` `{ cuenta, partes }` con la clave de admin.
 - Actualizar: rsync del repo (excluyendo `node_modules`, `data`, `.git`, `.env`), `chown -R asistente-prueba`, `pm2 restart asistente-prueba`.
 
+## Simulador de WhatsApp (`/simulador`, 19/12)
+
+Página con aspecto de WhatsApp para probar a Max de punta a punta desde el celular, como el "Probar por chat" de Botmaker
+que usamos con Gout: "Empezar de cero" crea una persona de prueba (nombre editable, número falso +54 9 11 0000-0001) y le
+llega la invitación como si se hubiera anotado en ruptiveai.com/asistente. Después se chatea con Max (motor, textos y
+bienvenida paso a paso de producción, con la misma IA de la charla) y en la pestaña Contactos se hace del contacto: se ve
+lo que Max le manda y se le contesta. El menú adelanta el reloj (+3 min, +20 min, +1 h, +1 día, corriendo el cron como en
+producción) y simula que la persona conectó ChatGPT o Claude. La guía en PDF sale como documento y se abre.
+
+- Código: `src/prueba/simulador.js` (núcleo), `simulador-web.js` (servidor y arranque), `simulador-pagina.js` (página).
+  Tests: `test/simulador.test.js`.
+- Todo aparte: almacén en memoria (se pierde al reiniciar; nunca `datos/prueba.json` ni sus métricas), línea simulada
+  (nunca Baileys, no sale ningún WhatsApp), sin bandeja al admin y sin agenda de Google. Proceso propio, no toca a `servidor.js`.
+- Una sola prueba a la vez (para Seba): "Empezar de cero" borra la anterior. El reloj arranca a la hora real o, de noche, a las 10.
+- Acceso: la clave `PRUEBA_CLAVE_ADMIN` (galleta de 7 días; 5 intentos mal por IP cada 10 min). Tope: `SIMULADOR_TOPE_DIA`
+  mensajes por día (150), más el de la charla (40 por persona y día). La IA gasta de la clave `asistente-prueba` del gateway.
+- Sin `PRUEBA_IA_URL`/`PRUEBA_IA_CLAVE` contesta con un guion fijo (sirve para probar en la compu: `npm run prueba:simulador`,
+  con `PRUEBA_CLAVE_ADMIN` de 16+ caracteres, y abrir http://127.0.0.1:8831/simulador/).
+- Variables propias (opcionales): `SIMULADOR_PUERTO` (8831), `SIMULADOR_HOST` (127.0.0.1), `SIMULADOR_TOPE_DIA` (150),
+  `SIMULADOR_IA_MODELO` (si no, `PRUEBA_IA_MODELO`). Lee además `PRUEBA_URL_PUBLICA`, `PRUEBA_TEXTOS_APROBADOS` y `PRUEBA_MISIONES`.
+
+Despliegue (desde la compu, con el código ya en la rama):
+
+```bash
+rsync -az --exclude node_modules --exclude data --exclude .git --exclude .env ./ root@46.224.223.225:/opt/asistente-prueba/app/
+ssh root@46.224.223.225
+chown -R asistente-prueba:asistente-prueba /opt/asistente-prueba/app
+# asistente-prueba NO se reinicia: la rama solo suma archivos y package.json (lo que corre no cambia)
+pm2 start /opt/asistente-prueba/app/deploy/ecosystem.simulador.cjs && pm2 save
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8831/simulador/    # 200 (pantalla de la clave)
+cp /opt/asistente-prueba/app/deploy/nginx-simulador.conf /etc/nginx/snippets/asistente-simulador.conf
+# en /etc/nginx/sites-available/prueba.ruptiveai.com, dentro del server de 443 (y del de 80), antes de "location /":
+#   include snippets/asistente-simulador.conf;
+nginx -t && systemctl reload nginx
+```
+
+Abrir https://prueba.ruptiveai.com/simulador/ y entrar con `PRUEBA_CLAVE_ADMIN`. Logs: `pm2 logs asistente-simulador`.
+Apagarlo: `pm2 delete asistente-simulador && pm2 save` (y sacar el include).
+
 ## Agenda (Google Calendar)
 
 La persona conecta su Google Calendar y el asistente le cuenta qué tiene, busca horarios libres y agenda. Solo por la charla de
