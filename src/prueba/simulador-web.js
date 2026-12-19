@@ -2,7 +2,7 @@
 // bienvenida paso a paso → mensaje a un contacto → respuesta → conectar la IA), con el motor de producción y la misma
 // IA de la charla, pero con datos y línea aparte (simulador.js). Proceso propio, puerto propio (8831 en 127.0.0.1):
 // no toca al servidor de la prueba (servidor.js) ni a su almacén, sus métricas o su línea.
-// Entra con la clave de admin de la prueba (PRUEBA_CLAVE_ADMIN). Tope de mensajes por día: SIMULADOR_TOPE_DIA (150).
+// Entra con su propia clave (SIMULADOR_CLAVE; si no está, la de admin de la prueba, PRUEBA_CLAVE_ADMIN). Tras 5 claves mal por IP, corta. Tope de mensajes por día: SIMULADOR_TOPE_DIA (150).
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -19,7 +19,7 @@ const PUBLICO = fileURLToPath(new URL('./publico/', import.meta.url))
 const igual = (a, b) => typeof a === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))
 
 export async function iniciarSimuladorWeb({ simulador, clave, puerto = 8831, host = '127.0.0.1', base = '/simulador', seguro = 'auto', log = console }) {
-  if (!clave || clave.length < 16) throw new Error('El simulador necesita PRUEBA_CLAVE_ADMIN (16 caracteres o más).')
+  if (!clave || clave.length < 10) throw new Error('El simulador necesita SIMULADOR_CLAVE o PRUEBA_CLAVE_ADMIN (10 caracteres o más).')
   const firma = crypto.createHmac('sha256', clave).update('simulador-sesion').digest()
   const galleta = (exp) => `${exp}.${crypto.createHmac('sha256', firma).update(String(exp)).digest('base64url')}`
   const fallas = new Map() // ip -> [ts]
@@ -127,7 +127,7 @@ if (process.env.SIMULADOR_ARRANCAR === '1' || process.argv[1] && fileURLToPath(i
     misiones: env.PRUEBA_MISIONES === 'true',
   }
   const simulador = crearSimulador({ charla, config, topeDia: Number(env.SIMULADOR_TOPE_DIA) || 150, log: (evento, datos) => console.log(new Date().toISOString(), 'motor', evento, JSON.stringify(datos || {})) })
-  const web = await iniciarSimuladorWeb({ simulador, clave: env.PRUEBA_CLAVE_ADMIN || '', puerto: Number(env.SIMULADOR_PUERTO) || 8831, host: env.SIMULADOR_HOST || '127.0.0.1', seguro: env.SIMULADOR_HTTPS === 'true' ? true : 'auto' })
+  const web = await iniciarSimuladorWeb({ simulador, clave: env.SIMULADOR_CLAVE || env.PRUEBA_CLAVE_ADMIN || '', puerto: Number(env.SIMULADOR_PUERTO) || 8831, host: env.SIMULADOR_HOST || '127.0.0.1', seguro: env.SIMULADOR_HTTPS === 'true' ? true : 'auto' })
   console.log(`Simulador de WhatsApp en ${web.url} · ${charla ? `IA de la charla (${modelo || 'modelo por defecto'})` : 'SIN IA: guion fijo'} · línea simulada, datos en memoria`)
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => { await web.cerrar(); process.exit(0) })
 }
