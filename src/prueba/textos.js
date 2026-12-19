@@ -180,3 +180,62 @@ export const MISION_2_CIERRE = (cu, { contacto }) => `Preguntale a ${ia(cu)} "¿
 export const MISION_3 = (cu, { ejemplo, hubo_respuesta, porChat }) => [
   `${pila(cu.nombre)}, ${hubo_respuesta ? 'un paso más' : 'mientras esperás la respuesta'}: ${porChat ? 'decime por acá' : `decile a ${ia(cu)}`} "${ejemplo}". Así escribo con tu voz y sin inventar precios.`,
 ]
+
+// ---------- Bienvenida paso a paso por WhatsApp (19/12, falta el OK de Seba) ----------
+// Sale con la bandera onboarding (PRUEBA_ONBOARDING=true) y la charla con IA prendida. Reemplaza a BIENVENIDA_CHARLA
+// y al PDF de entrada: un WhatsApp por paso, cada uno pide una sola cosa y espera la respuesta. Lógica: onboarding.js.
+// Sin ¿ ni ¡, como mucho un emoji por mensaje.
+export const ONBOARDING = {
+  hola: (cu) => [`Hola ${pila(cu.nombre)} 👋 Soy ${cu.asistente}, tu asistente. Le escribo por WhatsApp a quien me pidas y te aviso cuando te contesta. Lo probamos ahora? Son 2 minutos.`],
+  pedir_nombre: () => ['Genial 🙌 Pensá en alguien que te conteste rápido: un amigo, alguien de tu equipo. Cómo se llama?'],
+  pedir_nombre_solo: () => ['Y cómo se llama esa persona? 🙂'],
+  pedir_numero: (nombre) => [`Perfecto. Pasame el número de ${nombre}, con característica. Por ejemplo: 11 2345 6789 📱`],
+  pedir_mensaje: (nombre) => [`Listo, ${nombre} quedó en tus contactos ✅ Qué querés que le diga? Escribilo como te salga: lo acomodo y te lo muestro antes de mandarlo.`],
+  pausa: () => ['Dale, sin apuro 👍 Cuando quieras, escribime "probar" y arrancamos.'],
+  numero_propio: () => ['Ese es tu número 😅 Pasame el de la otra persona.'],
+  numero_mal: () => ['Ese número no me cierra 🤔 Pasámelo con característica, por ejemplo 11 2345 6789 o +54 9 351 123 4567.'],
+  // Herramientas: recién después del primer mensaje (con su respuesta, o 20 min sin respuesta).
+  pedir_ia: () => ['Te muestro una cosa más? 🔌 También me podés pedir cosas desde tu IA. Cuál usás: ChatGPT, Claude o Grok? Si ninguna, decime "ninguna".'],
+  otra_ia: () => ['Por ahora me conecto con ChatGPT, Claude y Grok. Si usás alguna, decime cuál. Si no, decime "ninguna" y seguimos por acá 🙂'],
+  // Pasos por IA: los mismos de la página de conexión (pagina-conexion.js), de a uno. A = nombre del asistente, url = la del MCP.
+  // Grok: pasos sin probar todavía (igual que en la página).
+  ia: {
+    ChatGPT: (A, url) => [
+      'Dale 🙌 Son 4 pasos y te los paso de a uno. Primero: abrí chatgpt.com en la compu. Hace falta un plan pago (Plus, Pro o Business). Avisame con un "listo".',
+      'Ahora andá a Ajustes, después Apps y conectores, y activá el Modo desarrollador. Listo?',
+      `Tocá Crear conector. En Nombre poné ${A} y en URL pegá esta dirección: ${url}`,
+      'Último paso 🔐 Te va a pedir tu WhatsApp: ponelo y escribí el código que te mando por acá.',
+    ],
+    Claude: (A, url) => [
+      'Dale 🙌 Son 3 pasos y te los paso de a uno. Primero: entrá a claude.ai o a la app de Claude en la compu. Avisame con un "listo".',
+      `Ahora andá a Ajustes, después Conectores, y tocá Agregar conector personalizado. En Nombre poné ${A} y en URL pegá esta dirección: ${url}`,
+      'Último paso 🔐 Tocá Agregar y después Conectar. Te va a pedir tu WhatsApp: ponelo y escribí el código que te mando por acá.',
+    ],
+    Grok: (A, url) => [
+      'Dale 🙌 Son 3 pasos y te los paso de a uno. Primero: en Grok, buscá en Ajustes la opción de conectores o herramientas externas. Avisame con un "listo".',
+      `Agregá uno nuevo. En Nombre poné ${A} y en la dirección pegá esta: ${url}`,
+      'Último paso 🔐 Te va a pedir tu WhatsApp: ponelo y escribí el código que te mando por acá.',
+    ],
+  },
+  ia_conectada: (cu) => [{
+    ChatGPT: 'Listo, ya estoy conectado a tu ChatGPT 🎉 En un chat nuevo sumame desde el + y probá: "mandame un WhatsApp con lo que podés hacer por mí".',
+    Claude: 'Listo, ya estoy conectado a tu Claude 🎉 En un chat, activame en el menú de herramientas y probá: "mandame un WhatsApp con lo que podés hacer por mí".',
+  }[cu.ia] || `Listo, ya estoy conectado a ${ia(cu)} 🎉 Probá pedirle: "mandame un WhatsApp con lo que podés hacer por mí".`],
+  ia_ayuda: (link) => [`Acá tenés los mismos pasos en una página, con la dirección lista para copiar. El link es solo tuyo: ${link}`],
+  ia_esperando: () => ['Todavía no me veo conectado 🤔 Fijate si te pidió tu WhatsApp y el código que te mandé. Si te trabás, escribime "ayuda".'],
+  pedir_agenda: () => ['Una última 📅 También puedo mirar tu Google Calendar y buscarte horarios libres. Lo conectamos?'],
+  cierre: (cu) => [`Listo ${pila(cu.nombre)}, ya tenés lo básico ✅ Cuando quieras, pedime por acá que le escriba a alguien. Y si querés una guía con todo lo que hago, pedímela.`],
+  guia_no: () => ['Ahora no te la puedo mandar. Probá de nuevo en un rato.'],
+  // Después de contestar algo que no era el paso, se retoma donde estaba (como mucho 2 veces por paso).
+  retome: {
+    arranque: () => 'Cuando quieras lo probamos: contestame "dale" 🙂',
+    nombre: () => 'Volviendo a la prueba: cómo se llama la persona a la que le escribo? 🙂',
+    numero: (n) => `Y el número de ${n}? Con característica, por ejemplo 11 2345 6789 📱`,
+    mensaje: (n) => `Contame qué le digo a ${n} y te lo muestro antes de mandarlo ✍️`,
+    confirmar: (n) => `Te quedó el mensaje para ${n} sin mandar. Lo mando? Contestame "sí" o decime qué cambio.`,
+    herramienta: () => 'Seguimos? Decime qué IA usás: ChatGPT, Claude o Grok. Si ninguna, decime "ninguna".',
+    ia: () => 'Cuando termines ese paso, avisame con un "listo" 👍 Si te trabás, escribime "ayuda".',
+    agenda: () => 'Conectamos tu Google Calendar? Contestame sí o no 📅',
+    agenda_mail: () => 'Pasame el mail de Google que usás para tu calendario 📧',
+  },
+}

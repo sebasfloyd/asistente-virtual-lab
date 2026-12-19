@@ -33,7 +33,7 @@ const linea = tipoLinea === 'baileys'
   : crearLineaSimulada({ numero: env.PRUEBA_NUMERO_LINEA || '5491100000000' })
 
 const puerto = Number(env.PRUEBA_PUERTO || 8820)
-const config = { urlBase: env.PRUEBA_URL_PUBLICA || `http://localhost:${puerto}`, textos_aprobados: env.PRUEBA_TEXTOS_APROBADOS !== 'false', misiones: env.PRUEBA_MISIONES === 'true', adminWhatsapp: env.PRUEBA_ADMIN_WHATSAPP || '' }
+const config = { urlBase: env.PRUEBA_URL_PUBLICA || `http://localhost:${puerto}`, textos_aprobados: env.PRUEBA_TEXTOS_APROBADOS !== 'false', misiones: env.PRUEBA_MISIONES === 'true', onboarding: env.PRUEBA_ONBOARDING === 'true', adminWhatsapp: env.PRUEBA_ADMIN_WHATSAPP || '' }
 if (env.PRUEBA_TOPE_LINEA) config.topeLineaDia = Number(env.PRUEBA_TOPE_LINEA)
 if (env.PRUEBA_TOPE_USUARIO) config.topeUsuarioDia = Number(env.PRUEBA_TOPE_USUARIO)
 // Agenda: solo para estos WhatsApp (separados por coma). Sin la variable, para todos.
@@ -56,7 +56,7 @@ const motor = crearMotor({ almacen: crearAlmacen(path.join(dirDatos, 'prueba.jso
 linea.alRecibir((m) => motor.recibir(m))
 
 const servidor = await iniciarServidorPrueba({ motor, linea, puerto, urlPublica: env.PRUEBA_URL_PUBLICA, dirDatos, claveAdmin, claveAlta: env.PRUEBA_ALTA_CLAVE || '', permitirSimular: env.PRUEBA_PERMITIR_SIMULAR === 'true', log: console })
-console.log(`Prueba gratis: MCP en ${servidor.url} · línea ${tipoLinea}${config.textos_aprobados ? ' · textos aprobados' : ' · textos APAGADOS (ayuda y toques no salen)'}${config.misiones ? ' · misiones prendidas' : ''}${charla ? ' · charla con IA' : ' · charla SIN IA'}${agenda ? ' · agenda de Google' : ''}${config.adminWhatsapp ? ` · bandeja → ${config.adminWhatsapp}` : ' · bandeja: solo se guarda'}${tipoLinea === 'baileys' ? (env.PRUEBA_ENVIO_REAL === 'true' ? ' (envío REAL)' : ' (modo seco)') : ''} · datos en ${dirDatos}`)
+console.log(`Prueba gratis: MCP en ${servidor.url} · línea ${tipoLinea}${config.textos_aprobados ? ' · textos aprobados' : ' · textos APAGADOS (ayuda y toques no salen)'}${config.misiones ? ' · misiones prendidas' : ''}${config.onboarding && charla ? ' · bienvenida paso a paso' : ''}${charla ? ' · charla con IA' : ' · charla SIN IA'}${agenda ? ' · agenda de Google' : ''}${config.adminWhatsapp ? ` · bandeja → ${config.adminWhatsapp}` : ' · bandeja: solo se guarda'}${tipoLinea === 'baileys' ? (env.PRUEBA_ENVIO_REAL === 'true' ? ' (envío REAL)' : ' (modo seco)') : ''} · datos en ${dirDatos}`)
 
 const cron = setInterval(() => motor.tareasPeriodicas().then((h) => h.length && log('cron', { hechos: h.length })).catch((e) => log('cron_error', { e: e.message })), 30_000)
 cron.unref()

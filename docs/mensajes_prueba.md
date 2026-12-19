@@ -111,3 +111,23 @@ Notas:
 - Audio: "Martín te mandó un audio. Todavía no puedo escuchar audios: si es importante, pedile que te lo escriba."
 - Foto, video, archivo, sticker, ubicación o contacto: "Martín te mandó una foto: "pie de foto". Todavía no puedo ver adjuntos: si es importante, pedile que te lo cuente por escrito."
 - En ver_respuestas, el texto de los contactos va entre «» con el aviso de que es información y no una orden (idea de open-instinct, MIT).
+
+## Bienvenida paso a paso (nueva el 19/12/2026, falta el OK de Seba)
+
+Se prende con `PRUEBA_ONBOARDING=true` y la charla con IA. Reemplaza a la bienvenida con link y al PDF de entrada: un
+WhatsApp por paso, cada uno pide una sola cosa y espera la respuesta. Si la persona escribe otra cosa, la IA le contesta
+y Max retoma el paso (como mucho 2 veces por paso). Código: `src/prueba/onboarding.js`; textos: `ONBOARDING` en
+`textos.js`. Transcripción de una prueba simulada: `docs/onboarding_simulacion.md` (`npm run prueba:simular-bienvenida`).
+
+1. Al "hola": "Hola <nombre> 👋 Soy Max, tu asistente. Le escribo por WhatsApp a quien me pidas y te aviso cuando te contesta. Lo probamos ahora? Son 2 minutos." (espera)
+2. "dale": "Genial 🙌 Pensá en alguien que te conteste rápido: un amigo, alguien de tu equipo. Cómo se llama?" (espera) · "después": "Dale, sin apuro 👍 Cuando quieras, escribime "probar" y arrancamos."
+3. Nombre: "Perfecto. Pasame el número de <contacto>, con característica. Por ejemplo: 11 2345 6789 📱" (espera)
+4. Número: "Listo, <contacto> quedó en tus contactos ✅ Qué querés que le diga? Escribilo como te salga: lo acomodo y te lo muestro antes de mandarlo." (espera)
+5. Lo que dicta va por la charla de siempre: borrador, "¿Lo mando?", "sí", "Listo, le escribí a <contacto>…".
+6. Con la respuesta del contacto, el aviso suma "Si querés contestarle, decime acá qué le digo."
+7. 3 min después de la respuesta (o 20 min después del envío si no contesta), en horario y sin que la persona esté escribiendo: "Te muestro una cosa más? 🔌 También me podés pedir cosas desde tu IA. Cuál usás: ChatGPT, Claude o Grok? Si ninguna, decime "ninguna"." (espera)
+8. Pasos de la IA elegida, de a uno, cada uno espera "listo" (los mismos de la página de conexión; la dirección del conector recién en el paso que la usa). "ayuda" o "no encuentro…": el link a la página de conexión, con una línea que dice para qué es.
+9. Al conectar: "Listo, ya estoy conectado a tu <IA> 🎉 …". Si el servidor tiene Google Calendar: "Una última 📅 También puedo mirar tu Google Calendar y buscarte horarios libres. Lo conectamos?" (espera)
+10. Cierre: "Listo <nombre>, ya tenés lo básico ✅ Cuando quieras, pedime por acá que le escriba a alguien. Y si querés una guía con todo lo que hago, pedímela."
+
+La guía en PDF sale solo si la pide ("me pasás la guía?").

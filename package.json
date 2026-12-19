@@ -17,6 +17,7 @@
     "prueba": "node --env-file-if-exists=.env src/prueba/index.js",
     "prueba:alta": "node --env-file-if-exists=.env src/prueba/alta.js",
     "prueba:metricas": "node --env-file-if-exists=.env src/prueba/metricas.js",
+    "prueba:simular-bienvenida": "node src/prueba/simular-onboarding.js docs/onboarding_simulacion.md",
     "test": "node --test --test-reporter spec"
   },
   "dependencies": {}

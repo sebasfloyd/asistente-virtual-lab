@@ -8,7 +8,8 @@ import { crearAgendaCuentas, esSi } from './agenda-cuentas.js'
 import { ErrorAgenda } from './agenda.js'
 import { HERRAMIENTAS_AGENDA } from './charla.js'
 import { ErrorPrueba, normalizarTelefono, numeroEntrante, digitos } from './telefono.js'
-import { INVITACION, BIENVENIDA, AYUDA_CONEXION, TOQUES, DIAS_TOQUE, CODIGO_INGRESO, GUIA, RUBROS, RUBRO_GENERICO, MISION_1, MISION_2_SALIO, MISION_2_CIERRE, MISION_3, CHARLA, SIN_ENTREGAR, BIENVENIDA_CHARLA, AGENDA } from './textos.js'
+import { INVITACION, BIENVENIDA, AYUDA_CONEXION, TOQUES, DIAS_TOQUE, CODIGO_INGRESO, GUIA, RUBROS, RUBRO_GENERICO, MISION_1, MISION_2_SALIO, MISION_2_CIERRE, MISION_3, CHARLA, SIN_ENTREGAR, BIENVENIDA_CHARLA, AGENDA, ONBOARDING } from './textos.js'
+import { crearOnboarding } from './onboarding.js'
 
 export { ErrorPrueba }
 
@@ -60,6 +61,11 @@ export const CONFIG_PRUEBA = {
   mision2EsperaMin: 30, // si el "Listo, salió" no pudo salir al toque, el cron lo intenta hasta 30 min después del envío
   mision3TrasRespuestaMin: 10, // la misión 3 espera 10 min después de la primera respuesta (para que mire qué le dijeron)
   mision3SinRespuestaHoras: 24, // sin respuesta, la misión 3 sale a las 24 h del primer envío
+  // Bienvenida paso a paso por WhatsApp (onboarding.js, textos ONBOARDING). Apagada hasta el OK de Seba
+  // (PRUEBA_ONBOARDING=true). Solo con la charla con IA prendida y para las cuentas que se activan desde ahí.
+  onboarding: false,
+  onboardingQuietoMin: 3, // lo que sale solo espera 3 min sin mensajes de la persona (y 3 min tras la primera respuesta)
+  onboardingSinRespuestaMin: 20, // si el contacto no contesta, las herramientas se ofrecen a los 20 min del primer envío
 }
 
 // Rubro del negocio por palabras en "qué hace" (campo negocio del formulario). Sin coincidencia: genérico.
@@ -250,9 +256,11 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
 
   // Guía en PDF al dueño, como documento adjunto. Una sola vez por cuenta (guiaEnviadaEn), cuando está marcada
   // (guiaPendiente: al activarse, o en el primer ciclo para las activas de antes) y en horario; si no, la reintenta el cron.
-  async function mandarGuia(cu, t = ahora()) {
-    if (!cu?.guiaPendiente || cu.guiaEnviadaEn || !activa(cu, t)) return false
-    if (!enHorario(t) || !linea.enviarDocumento || !lineaLista()) return false
+  // pedida: la persona la pidió por WhatsApp (bienvenida paso a paso): sale aunque ya haya salido y a cualquier hora.
+  async function mandarGuia(cu, t = ahora(), { pedida = false } = {}) {
+    if (!pedida && (!cu?.guiaPendiente || cu.guiaEnviadaEn)) return false
+    if (!activa(cu, t)) return false
+    if ((!pedida && !enHorario(t)) || !linea.enviarDocumento || !lineaLista()) return false
     if (!fs.existsSync(c.guiaPdf)) return false
     try {
       await linea.enviarDocumento(cu.whatsapp, { archivo: c.guiaPdf, nombre: c.guiaNombre, caption: GUIA(cu) })
@@ -368,6 +376,12 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
       registrarMensaje(pendiente, { dir: 'in', numero, quien: 'vos', texto: cuerpo })
       guardar()
       log('alta_verificada', { cuenta: pendiente.id })
+      // Bienvenida paso a paso: un solo mensaje corto que espera respuesta (sin link ni PDF de entrada).
+      if (onboarding) {
+        onboarding.iniciar(pendiente, t)
+        await enFila(pendiente.id, () => contestar(pendiente, ONBOARDING.hola(pendiente)))
+        return { tipo: 'alta', cuenta: pendiente.id }
+      }
       // Alta con sorpresa: el asistente contesta al toque con el link a la página de conexión guiada.
       if (await mandarSistema(pendiente, (charla ? BIENVENIDA_CHARLA : BIENVENIDA)(pendiente, linkConexion(pendiente)))) {
         pendiente.linkEnviadoEn = ahora()
@@ -412,10 +426,10 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
         const aviso = [adj ? `${contacto.nombre} te mandó ${adj}` : `${contacto.nombre} te contestó: ${extracto}`]
         if (freno) aviso.push(`Lo tomo como un pedido de no recibir más mensajes, así que no le escribo más a ${contacto.nombre}.`)
         // Misión 2: la primera respuesta es el momento mágico; el aviso cierra diciendo qué pedirle a la IA (una vez).
-        const cierre = !freno && enMisiones(deContacto) && primera && !deContacto.misiones?.m2
+        const cierre = !freno && primera && ((enMisiones(deContacto) && !deContacto.misiones?.m2) || Boolean(charla && onboarding?.vivo(deContacto)))
         if (cierre) aviso.push(charla ? CHARLA.cierre_respuesta() : MISION_2_CIERRE(deContacto, { contacto: contacto.nombre }))
         avisado = await mandarSistema(deContacto, aviso)
-        if (avisado && cierre) { (deContacto.misiones ||= {}).m2 = t; log('mision', { cuenta: deContacto.id, mision: 'm2_aviso' }) }
+        if (avisado && cierre && enMisiones(deContacto)) { (deContacto.misiones ||= {}).m2 = t; log('mision', { cuenta: deContacto.id, mision: 'm2_aviso' }) }
       }
       guardar()
       return { tipo: 'contacto', cuenta: deContacto.id, avisado }
@@ -494,53 +508,62 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     if (!cu.diasActivos.includes(dia)) cu.diasActivos.push(dia)
     if (/^\[audio\]$/.test(cuerpo)) return contestar(cu, CHARLA.audio())
     if (/^\[(foto|video|documento|sticker|ubicación)(?::[^\]]*)?\]$/.test(cuerpo)) return contestar(cu, CHARLA.adjunto())
+    // Bienvenida paso a paso: si el mensaje es la respuesta al paso, lo contesta el paso; si no, la IA y después se retoma.
+    const ob = onboarding ? await onboarding.atender(cu, cuerpo, t) : null
+    if (ob?.listo) return ob.llego
     if (!charla) return contestar(cu, CHARLA.sin_ia(cu, linkConexion(cu)))
     cu.charlaTurno = (cu.charlaTurno || 0) + 1
     const turno = { n: cu.charlaTurno, previos: pendientesDeCharla(cu, t), nuevos: [], enviados: [], programados: [], errores: [], descarto: false, evPrevios: agendas?.pendientes(cu, t) || [], evNuevos: [], agendados: [], evFallas: [], evDescartados: 0 }
     let texto = ''
-    try {
-      texto = await charla({ sistema: sistemaCharla(cu, t, turno.previos, turno.evPrevios), ...(agendas ? { herramientas: HERRAMIENTAS_AGENDA } : {}), historial: historialCharla(cu, cuerpo), ejecutar: (n, a) => ejecutarCharla(cu, turno, cuerpo, n, a), revisar: (x) => reparoCharla(cu, turno, x) })
-    } catch (error) {
-      log('charla_ia_error', { cuenta: cu.id, error: error.message })
-      if (!turno.nuevos.length && !turno.enviados.length && !turno.errores.length && !conAgenda(turno)) return contestar(cu, CHARLA.sin_ia(cu, linkConexion(cu)))
-    }
-    log('charla', { cuenta: cu.id, borradores: turno.nuevos.length, enviados: turno.enviados.length })
-    if (conAgenda(turno)) {
-      const llego = await contestar(cu, ...respuestaConAgenda(cu, turno, t))
-      // Si el borrador no llegó, la persona no lo vio: un sí después lo muestra de nuevo.
-      if (!llego) {
-        for (const e of [...turno.evNuevos, ...turno.evFallas.map((f) => f.evento)]) agendas.volverAMostrar(e, 0)
-        for (const b of turno.nuevos) if (borradores.has(b.id)) borradores.get(b.id).turno = 0
+    let iaCaida = false
+    const llego = await (async () => {
+      try {
+        texto = await charla({ sistema: sistemaCharla(cu, t, turno.previos, turno.evPrevios), ...(agendas ? { herramientas: HERRAMIENTAS_AGENDA } : {}), historial: historialCharla(cu, cuerpo), ejecutar: (n, a) => ejecutarCharla(cu, turno, cuerpo, n, a), revisar: (x) => reparoCharla(cu, turno, x) })
+      } catch (error) {
+        log('charla_ia_error', { cuenta: cu.id, error: error.message })
+        iaCaida = true
+        if (!turno.nuevos.length && !turno.enviados.length && !turno.errores.length && !conAgenda(turno)) return contestar(cu, CHARLA.sin_ia(cu, linkConexion(cu)))
       }
-      return llego
-    }
-    // Lo que importa (qué salió y qué se va a mandar) lo escribe el sistema, no la IA.
-    // Si en el mismo turno salió un mensaje y quedó otro armado, se cuentan los dos: nada sale sin que lo haya visto.
-    const partes = [...lineasDeEnvio(turno), ...turno.errores.flatMap(partirRespuesta)]
-    const notas = []
-    if (turno.programados.length) notas.push(`(el sistema confirmó que queda programado: ${turno.programados.map((p) => `${p.nombre}, ${p.cuando}`).join('; ')})`)
-    else if (turno.enviados.length) notas.push('(el sistema confirmó el envío)')
-    if (turno.nuevos.length) {
-      const conHora = turno.nuevos.some((b) => b.cuando > t)
-      partes.push(...lineasDeBorradores(turno, t))
-      partes.push(conHora ? CHARLA.confirmar_hora(turno.nuevos.length) : enHorario(t) ? CHARLA.confirmar(turno.nuevos.length) : CHARLA.confirmar_programado(turno.nuevos.length, cuandoDice(proximaApertura(t), t)))
-      notas.push(`(el sistema le mostró el borrador ${notaBorradores(turno, t)} y preguntó si lo manda)`)
-      const llego = await contestar(cu, partes, notas.join(' '))
-      // Si el borrador no llegó, la persona no lo vio: un sí después lo muestra de nuevo.
-      if (!llego) for (const b of turno.nuevos) if (borradores.has(b.id)) borradores.get(b.id).turno = 0
-      return llego
-    }
-    if (notas.length) return contestar(cu, partes, notas.join(' '))
-    if (!partes.length && turno.evDescartados) partes.push(...AGENDA.descartado(turno.descarto))
-    if (!partes.length && turno.descarto) partes.push(...CHARLA.descartado())
-    if (!partes.length) {
-      // Nunca queda dicho que algo se agendó si no se creó.
-      if (agendas?.diceQueAgendo(cu, turno, texto)) return contestar(cu, AGENDA.no_agende(turno.evPrevios.map((e) => e.titulo)))
-      partes.push(...partirRespuesta(texto))
-      // Lo que contó de la agenda vuelve a la charla como dato: los títulos los pudo escribir cualquiera.
-      if (partes.length && turno.vioAgenda) return contestar(cu, partes, `(le contaste de su agenda: ${comoDato(texto)})`)
-    }
-    return contestar(cu, partes.length ? partes : CHARLA.no_entendi())
+      log('charla', { cuenta: cu.id, borradores: turno.nuevos.length, enviados: turno.enviados.length })
+      if (conAgenda(turno)) {
+        const llego = await contestar(cu, ...respuestaConAgenda(cu, turno, t))
+        // Si el borrador no llegó, la persona no lo vio: un sí después lo muestra de nuevo.
+        if (!llego) {
+          for (const e of [...turno.evNuevos, ...turno.evFallas.map((f) => f.evento)]) agendas.volverAMostrar(e, 0)
+          for (const b of turno.nuevos) if (borradores.has(b.id)) borradores.get(b.id).turno = 0
+        }
+        return llego
+      }
+      // Lo que importa (qué salió y qué se va a mandar) lo escribe el sistema, no la IA.
+      // Si en el mismo turno salió un mensaje y quedó otro armado, se cuentan los dos: nada sale sin que lo haya visto.
+      const partes = [...lineasDeEnvio(turno), ...turno.errores.flatMap(partirRespuesta)]
+      const notas = []
+      if (turno.programados.length) notas.push(`(el sistema confirmó que queda programado: ${turno.programados.map((p) => `${p.nombre}, ${p.cuando}`).join('; ')})`)
+      else if (turno.enviados.length) notas.push('(el sistema confirmó el envío)')
+      if (turno.nuevos.length) {
+        const conHora = turno.nuevos.some((b) => b.cuando > t)
+        partes.push(...lineasDeBorradores(turno, t))
+        partes.push(conHora ? CHARLA.confirmar_hora(turno.nuevos.length) : enHorario(t) ? CHARLA.confirmar(turno.nuevos.length) : CHARLA.confirmar_programado(turno.nuevos.length, cuandoDice(proximaApertura(t), t)))
+        notas.push(`(el sistema le mostró el borrador ${notaBorradores(turno, t)} y preguntó si lo manda)`)
+        const llego = await contestar(cu, partes, notas.join(' '))
+        // Si el borrador no llegó, la persona no lo vio: un sí después lo muestra de nuevo.
+        if (!llego) for (const b of turno.nuevos) if (borradores.has(b.id)) borradores.get(b.id).turno = 0
+        return llego
+      }
+      if (notas.length) return contestar(cu, partes, notas.join(' '))
+      if (!partes.length && turno.evDescartados) partes.push(...AGENDA.descartado(turno.descarto))
+      if (!partes.length && turno.descarto) partes.push(...CHARLA.descartado())
+      if (!partes.length) {
+        // Nunca queda dicho que algo se agendó si no se creó.
+        if (agendas?.diceQueAgendo(cu, turno, texto)) return contestar(cu, AGENDA.no_agende(turno.evPrevios.map((e) => e.titulo)))
+        partes.push(...partirRespuesta(texto))
+        // Lo que contó de la agenda vuelve a la charla como dato: los títulos los pudo escribir cualquiera.
+        if (partes.length && turno.vioAgenda) return contestar(cu, partes, `(le contaste de su agenda: ${comoDato(texto)})`)
+      }
+      return contestar(cu, partes.length ? partes : CHARLA.no_entendi())
+    })()
+    if (ob?.libre && llego && !iaCaida) await onboarding.despues(cu, turno, texto, ahora())
+    return llego
   }
 
   const lineasDeEnvio = (turno) => [...(turno.enviados.length ? [CHARLA.enviado(turno.enviados.join(' y a '))] : []), ...[...new Set(turno.programados.map((p) => p.cuando))].map((q) => CHARLA.programado(turno.programados.filter((p) => p.cuando === q).map((p) => p.nombre).join(' y a '), q))]
@@ -751,6 +774,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
       ...(ag && !espera.length ? ag.estado : espera),
       cu.programados?.length ? `Programados, todavía sin mandar (se cancelan con cancelar_programados; para cambiar uno, cancelalo y preparalo de nuevo): ${cu.programados.map((p) => `para ${p.nombre}, ${fechaAR(p.cuando)}: ${comoDato(p.partes.join(' / '))}`).join('; ')}` : '',
       resumenNegocio(cu) ? `Su negocio: ${comoDato(resumenNegocio(cu))}. No inventes precios.` : '',
+      onboarding?.pista(cu) || '',
       `Quedan ${diasRestantes(cu, t)} días de prueba (vence el ${fechaAR(cu.venceEn)}). Después sigue por ${c.precioMensual} con su propia línea.`,
       cu.ultimoSistemaTexto ? `Último aviso automático que le llegó: ${comoDato(cu.ultimoSistemaTexto)}` : '',
     ].filter(Boolean).join('\n')
@@ -1187,7 +1211,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     }
     // Una sola vez: las cuentas activas de antes de la guía (sin la marca de enviada) también la reciben.
     if (!d().guiaRetro) {
-      for (const cu of cuentas()) if (activa(cu, t) && !cu.guiaEnviadaEn && !cu.guiaPendiente) Object.assign(cu, { guiaPendiente: true, guiaDesde: t })
+      for (const cu of cuentas()) if (activa(cu, t) && !cu.guiaEnviadaEn && !cu.guiaPendiente && !cu.onboarding) Object.assign(cu, { guiaPendiente: true, guiaDesde: t })
       d().guiaRetro = t
       guardar()
     }
@@ -1199,6 +1223,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
         else await mandarGuia(cu, t) // queda en el log (guia_enviada); no entra en hechos para no mezclarla con los textos
       }
       cu.toques ||= {}
+      if (onboarding?.vivo(cu)) await onboarding.cron(cu, t, hechos)
       if (enMisiones(cu)) await correrMisiones(cu, t, hechos)
       else if (!charla && cu.linkEnviadoEn && !cu.conectoEn && !cu.ayudaEnviadaEn && t - cu.linkEnviadoEn >= c.ayudaConexionMin * MIN && espacioLibre(cu, t)) {
         if (!c.textos_aprobados) bloqueado('ayuda_conexion', cu)
@@ -1227,7 +1252,7 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
         if (cu.toques[toque] || t < desde || t >= desde + DIA || !enHorario(t)) continue
         if (!c.textos_aprobados) { bloqueado(toque, cu); continue }
         // El día 1 pide escribirle a alguien real: si ya lo hizo (misión 1 cumplida), no se manda.
-        if (toque === 'dia1' && enMisiones(cu) && cu.misiones?.envioEn) { cu.toques.dia1 = t; guardar(); log('toque_salteado', { cuenta: cu.id, toque }); continue }
+        if (toque === 'dia1' && ((enMisiones(cu) && cu.misiones?.envioEn) || (cu.onboarding && cu.primerEnvioTerceroEn))) { cu.toques.dia1 = t; guardar(); log('toque_salteado', { cuenta: cu.id, toque }); continue }
         if (!espacioLibre(cu, t)) continue
         cu.toques[toque] = t
         guardar()
@@ -1277,7 +1302,10 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
     if (!cu) return
     const t = ahora()
     let cambio = false
-    if (!cu.conectoEn) { cu.conectoEn = t; cu.ia = detectarIA(cliente); cambio = true; log('ia_conectada', { cuenta: cu.id, ia: cu.ia }) }
+    if (!cu.conectoEn) {
+      cu.conectoEn = t; cu.ia = detectarIA(cliente); cambio = true; log('ia_conectada', { cuenta: cu.id, ia: cu.ia })
+      if (onboarding?.vivo(cu)) enFila(cu.id, () => onboarding.conecto(cu))
+    }
     cu.diasActivos ||= []
     const hoy = diaAR(t)
     if (!cu.diasActivos.includes(hoy)) { cu.diasActivos.push(hoy); cambio = true }
@@ -1386,6 +1414,15 @@ export function crearMotor({ almacen, linea, config = {}, ahora = () => Date.now
       reenviarAlAdmin(cu, cu.whatsapp, 'ya conectó su agenda.', ahora()).catch((e) => log('error_reenvio', { error: e.message }))
       return enFila(cu.id, () => contestar(cu, AGENDA.conectada(), '(el sistema le avisó que su Google Calendar quedó conectado)'))
     },
+  }) : null
+
+  // Bienvenida paso a paso (onboarding.js): solo con la bandera y la charla con IA.
+  const onboarding = c.onboarding && charla ? crearOnboarding({
+    c, ahora, guardar, log, contestar, registrarMensaje, sumarContacto, linkConexion,
+    mandarGuia: (cu) => mandarGuia(cu, ahora(), { pedida: true }),
+    urlMcp: () => `${String(c.urlBase).replace(/\/$/, '')}/mcp`,
+    agendas: () => agendas, ejecutarAgenda, linkAgenda,
+    pendientes: pendientesDeCharla, enHorario, espacioLibre: (cu, t) => espacioLibre(cu, t),
   }) : null
 
   linea.alEntregar?.(entrega)
