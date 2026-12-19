@@ -116,7 +116,8 @@ export async function iniciarSimuladorWeb({ simulador, clave, puerto = 8831, hos
 
 // Arranque directo (pm2 o npm run prueba:simulador). Solo lee las variables de la IA, la clave y los textos:
 // nunca PRUEBA_DIR, PRUEBA_LINEA ni PRUEBA_ENVIO_REAL (no tiene ni archivo ni línea de verdad).
-if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
+// pm2 lo corre desde su contenedor (process.argv[1] no es este archivo): por eso simulador.config.cjs pone SIMULADOR_ARRANCAR=1.
+if (process.env.SIMULADOR_ARRANCAR === '1' || process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
   const env = process.env
   const modelo = env.SIMULADOR_IA_MODELO || env.PRUEBA_IA_MODELO
   const charla = env.PRUEBA_IA_URL && env.PRUEBA_IA_CLAVE ? crearCharla({ url: env.PRUEBA_IA_URL, clave: env.PRUEBA_IA_CLAVE, ...(modelo ? { modelo } : {}) }) : null

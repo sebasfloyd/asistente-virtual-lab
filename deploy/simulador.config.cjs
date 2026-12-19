@@ -11,7 +11,7 @@ module.exports = {
     interpreter_args: '--env-file=/opt/asistente-prueba/.env',
     uid: 'asistente-prueba',
     gid: 'asistente-prueba',
-    env: { SIMULADOR_PUERTO: '8831', SIMULADOR_HOST: '127.0.0.1' },
+    env: { SIMULADOR_PUERTO: '8831', SIMULADOR_HOST: '127.0.0.1', SIMULADOR_ARRANCAR: '1' },
     max_memory_restart: '200M',
     restart_delay: 5000,
     time: true,
